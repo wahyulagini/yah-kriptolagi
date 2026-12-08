@@ -1,0 +1,2152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StegoLSB Studio — Steganografi Citra LSB &amp; Evaluasi MSE/PSNR</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    /* Scrollbar bersih minimalis */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #F9FAFB;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #D1D5DB;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #9CA3AF;
+    }
+
+    /* Latar belakang papan catur halus untuk area kanvas */
+    .canvas-checkerboard {
+      background-image: linear-gradient(45deg, #F3F4F6 25%, transparent 25%),
+        linear-gradient(-45deg, #F3F4F6 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #F3F4F6 75%),
+        linear-gradient(-45deg, transparent 75%, #F3F4F6 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+    }
+  </style>
+</head>
+<body class="bg-[#F9FAFB] text-[#111827] font-sans antialiased min-h-screen flex flex-col selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- Kontainer Notifikasi Toast -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Header & Navigasi -->
+  <header class="bg-[#FFFFFF] border-b border-[#E5E7EB] sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-0">
+      <div class="pb-4">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h1 class="text-xl font-bold tracking-tight text-gray-900">StegoLSB Studio</h1>
+          <span class="text-xs font-mono font-medium px-2.5 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-200">
+            RGB 3-Bit/Piksel &bull; Header 9B
+          </span>
+        </div>
+        <p class="text-xs sm:text-sm text-gray-600 mt-1">
+          Steganografi citra Least Significant Bit (PRNG &amp; Sekuensial) serta kalkulator kualitas MSE &amp; PSNR.
+        </p>
+      </div>
+
+      <!-- 5 Tab Navigasi Bersih -->
+      <nav class="flex gap-6 overflow-x-auto" aria-label="Navigasi Utama">
+        <button id="tab-btn-encode" onclick="switchTab('encode')" class="pb-3 text-sm font-semibold border-b-2 border-blue-600 text-blue-600 whitespace-nowrap transition-colors">
+          1. Sisipkan Pesan (Encode)
+        </button>
+        <button id="tab-btn-decode" onclick="switchTab('decode')" class="pb-3 text-sm font-medium border-b-2 border-transparent text-gray-600 hover:text-gray-900 whitespace-nowrap transition-colors">
+          2. Ekstrak Pesan (Decode)
+        </button>
+        <button id="tab-btn-quality" onclick="switchTab('quality')" class="pb-3 text-sm font-medium border-b-2 border-transparent text-gray-600 hover:text-gray-900 whitespace-nowrap transition-colors">
+          3. Evaluasi Kualitas (MSE &amp; PSNR)
+        </button>
+        <button id="tab-btn-inspect" onclick="switchTab('inspect')" class="pb-3 text-sm font-medium border-b-2 border-transparent text-gray-600 hover:text-gray-900 whitespace-nowrap transition-colors">
+          4. Simulator Pixel &amp; PRNG
+        </button>
+        <button id="tab-btn-guide" onclick="switchTab('guide')" class="pb-3 text-sm font-medium border-b-2 border-transparent text-gray-600 hover:text-gray-900 whitespace-nowrap transition-colors">
+          5. Penjelasan Lengkap LSB
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Konten Utama -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: SISIPKAN PESAN (ENCODE)                                      -->
+    <!-- =================================================================== -->
+    <section id="panel-encode" class="space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- Kolom Kiri: Gambar Penampung -->
+        <div class="lg:col-span-5">
+          <div class="bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-5 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-[#111827]">1. Gambar Penampung (Cover)</h2>
+              <button type="button" onclick="generateSampleCoverImage()" class="text-xs font-medium px-3 py-1.5 rounded-lg bg-[#FFFFFF] hover:bg-blue-50 text-[#2563EB] border border-[#E5E7EB] transition-colors">
+                Buat Sampel 1024×640
+              </button>
+            </div>
+
+            <!-- Dropzone Unggah -->
+            <div id="encode-dropzone" onclick="document.getElementById('encode-file-input').click()" class="border-2 border-dashed border-gray-300 hover:border-[#2563EB] bg-[#F9FAFB] hover:bg-blue-50/30 rounded-xl p-6 text-center cursor-pointer transition-colors">
+              <input type="file" id="encode-file-input" accept="image/png, image/jpeg, image/webp" class="hidden" onchange="handleEncodeFileSelect(event)" />
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 text-gray-400 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+              </svg>
+              <p class="text-sm font-medium text-[#111827]">Klik atau seret gambar ke sini</p>
+              <p class="text-xs text-gray-500 mt-1">Mendukung PNG, JPG, atau WebP</p>
+            </div>
+
+            <!-- Pratinjau & Metrik Kapasitas Gambar -->
+            <div id="cover-preview-wrapper" class="hidden space-y-3 pt-1">
+              <div class="relative rounded-lg overflow-hidden border border-[#E5E7EB] canvas-checkerboard max-h-52 flex items-center justify-center bg-[#FFFFFF]">
+                <img id="cover-thumb-img" alt="Pratinjau Cover Image" class="max-h-52 w-auto object-contain" />
+              </div>
+              <div id="cover-filename-badge" class="text-xs font-mono text-gray-600 truncate">
+                sample_cover.png
+              </div>
+
+              <div class="grid grid-cols-3 gap-2 pt-1">
+                <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-2.5">
+                  <div class="text-[11px] text-gray-500">Dimensi</div>
+                  <div id="stat-resolution" class="text-xs font-mono font-semibold text-[#111827] mt-0.5">-</div>
+                </div>
+                <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-2.5">
+                  <div class="text-[11px] text-gray-500">Total Piksel</div>
+                  <div id="stat-pixels" class="text-xs font-mono font-semibold text-[#111827] mt-0.5">-</div>
+                </div>
+                <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-2.5">
+                  <div class="text-[11px] text-gray-500">Kapasitas</div>
+                  <div id="stat-capacity" class="text-xs font-mono font-semibold text-[#2563EB] mt-0.5">-</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kolom Kanan: Pesan, Mode Traversal & Stego-Key -->
+        <div class="lg:col-span-7">
+          <div class="bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-5 flex flex-col justify-between h-full space-y-4">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-[#111827]">2. Pesan Rahasia, Mode Urutan &amp; Stego-Key</h2>
+                <button type="button" onclick="fillSampleSecretText()" class="text-xs text-[#2563EB] hover:underline font-medium">
+                  Isi Contoh Teks
+                </button>
+              </div>
+
+              <!-- Input Teks UTF-8 -->
+              <div>
+                <div class="flex justify-between items-center mb-1.5">
+                  <label for="secret-message-input" class="text-xs font-medium text-gray-700">Teks Pesan (UTF-8)</label>
+                  <span id="byte-counter-label" class="text-xs font-mono text-gray-500">0 karakter • 0 / 0 byte</span>
+                </div>
+                <textarea id="secret-message-input" rows="4" oninput="updateCapacityProgress()" placeholder="Ketik pesan rahasia yang ingin disembunyikan ke dalam gambar..." class="w-full bg-[#FFFFFF] border border-[#E5E7EB] focus:border-[#2563EB] focus:ring-1 focus:ring-[#2563EB] rounded-lg p-3 text-sm text-[#111827] placeholder-gray-400 outline-none transition-colors resize-y"></textarea>
+
+                <!-- Progress Bar Kapasitas -->
+                <div class="mt-2 space-y-1">
+                  <div class="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden border border-[#E5E7EB]">
+                    <div id="capacity-progress-bar" class="h-full bg-[#2563EB] transition-all duration-200 rounded-full" style="width: 0%"></div>
+                  </div>
+                  <div class="flex justify-between text-[11px] text-gray-500">
+                    <span id="capacity-status-text">Unggah gambar untuk menghitung kapasitas byte (dipotong header 9 byte).</span>
+                    <span id="capacity-percent-text" class="font-mono">0%</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Mode Urutan Piksel -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label class="border border-[#E5E7EB] rounded-lg p-3 cursor-pointer hover:border-[#2563EB] transition-colors flex items-start gap-2.5 bg-[#F9FAFB]">
+                  <input type="radio" name="encode-mode" value="prng" checked onchange="onEncodeModeChange()" class="mt-0.5 accent-[#2563EB]" />
+                  <div>
+                    <div class="text-xs font-semibold text-[#111827]">Acak PRNG (Stego-Key)</div>
+                    <div class="text-[11px] text-gray-500 mt-0.5">Menyebar bit secara acak (FNV-1a + Mulberry32 + Fisher-Yates).</div>
+                  </div>
+                </label>
+
+                <label class="border border-[#E5E7EB] rounded-lg p-3 cursor-pointer hover:border-[#2563EB] transition-colors flex items-start gap-2.5 bg-[#F9FAFB]">
+                  <input type="radio" name="encode-mode" value="sequential" onchange="onEncodeModeChange()" class="mt-0.5 accent-[#2563EB]" />
+                  <div>
+                    <div class="text-xs font-semibold text-[#111827]">Sekuensial (Linear)</div>
+                    <div class="text-[11px] text-gray-500 mt-0.5">Menyisipkan bit berurutan dari piksel (0,0) kiri atas ke bawah.</div>
+                  </div>
+                </label>
+              </div>
+
+              <!-- Input Stego-Key -->
+              <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <label id="encode-key-label" for="encode-password" class="text-xs font-semibold text-[#111827]">
+                    Stego-Key (Wajib untuk Mode Acak PRNG)
+                  </label>
+                  <div class="flex items-center gap-3">
+                    <button type="button" onclick="generateRandomStegoKey('encode-password')" class="text-xs text-[#2563EB] hover:underline">
+                      Buat Kunci Acak
+                    </button>
+                    <button type="button" onclick="togglePasswordVisibility('encode-password', this)" class="text-xs text-gray-500 hover:text-[#111827]">
+                      Tampilkan
+                    </button>
+                  </div>
+                </div>
+                <input type="password" id="encode-password" placeholder="Masukkan kata sandi / stego-key..." class="w-full bg-[#FFFFFF] border border-[#E5E7EB] focus:border-[#2563EB] rounded-lg px-3 py-2 text-sm text-[#111827] placeholder-gray-400 outline-none transition-colors" />
+                <p id="encode-key-hint" class="text-[11px] text-gray-500 leading-relaxed">
+                  Pemisahan domain otomatis: <code class="font-mono text-gray-700">key + ':pos'</code> untuk mengacak koordinat piksel dan <code class="font-mono text-gray-700">key + ':enc'</code> untuk enkripsi stream XOR.
+                </p>
+              </div>
+            </div>
+
+            <!-- Tombol Proses -->
+            <div class="pt-4 border-t border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <span class="text-xs text-gray-500">Alpha channel dikunci ke 255 sebelum ekspor .PNG lossless.</span>
+              <button type="button" id="btn-encode-submit" onclick="processEncode()" class="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white font-medium text-sm transition-colors cursor-pointer">
+                Sisipkan Pesan ke Gambar
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================================================================= -->
+      <!-- HASIL ENCODE + RINGKASAN MSE & PSNR                               -->
+      <!-- ================================================================= -->
+      <div id="encode-result-section" class="hidden bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E5E7EB]">
+          <div>
+            <h3 class="text-base font-semibold text-[#111827]">Hasil Gambar Stego</h3>
+            <p id="encode-result-subtitle" class="text-xs text-gray-600 mt-0.5">Pesan berhasil disisipkan ke kanal RGB.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="btn-toggle-lsb-map" onclick="toggleEncodeLsbVisualization()" class="px-3.5 py-2 rounded-lg bg-[#FFFFFF] hover:bg-gray-50 text-gray-700 border border-[#E5E7EB] text-xs font-medium transition-colors">
+              <span id="lsb-map-btn-label">Tampilkan Peta Bit LSB</span>
+            </button>
+
+            <button type="button" onclick="openMetricsFromEncoded()" class="px-3.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#2563EB] border border-blue-200 text-xs font-medium transition-colors">
+              Analisis Lengkap MSE &amp; PSNR
+            </button>
+
+            <button type="button" onclick="downloadStegoPng()" class="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-medium transition-colors">
+              Unduh Gambar PNG
+            </button>
+          </div>
+        </div>
+
+        <!-- Ringkasan Statistik Penyisipan & Kualitas MSE/PSNR Langsung -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3">
+            <div class="text-[11px] text-gray-500">Paket Biner</div>
+            <div id="res-payload-bytes" class="text-xs sm:text-sm font-mono font-semibold text-[#111827] mt-0.5">0 byte</div>
+          </div>
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3">
+            <div class="text-[11px] text-gray-500">Kanal Diubah</div>
+            <div id="res-changed-bits" class="text-xs sm:text-sm font-mono font-semibold text-[#2563EB] mt-0.5">0 bit</div>
+          </div>
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3">
+            <div class="text-[11px] text-gray-500">Rasio Bit Berubah</div>
+            <div id="res-change-ratio" class="text-xs sm:text-sm font-mono font-semibold text-[#111827] mt-0.5">0.00%</div>
+          </div>
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3">
+            <div class="text-[11px] text-gray-500">MSE Total RGB</div>
+            <div id="res-quick-mse" class="text-xs sm:text-sm font-mono font-semibold text-[#111827] mt-0.5">0.000000</div>
+          </div>
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3">
+            <div class="text-[11px] text-gray-500">Nilai PSNR</div>
+            <div id="res-quick-psnr" class="text-xs sm:text-sm font-mono font-semibold text-emerald-700 mt-0.5">∞ dB</div>
+          </div>
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3">
+            <div class="text-[11px] text-gray-500">Kualitas Visual</div>
+            <div id="res-quick-grade" class="text-xs font-semibold text-emerald-700 mt-0.5">Sangat Baik</div>
+          </div>
+        </div>
+
+        <!-- Pratinjau Kanvas Cover vs Stego -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-medium text-[#111827]">Gambar Asli (Cover)</span>
+              <span class="text-gray-500 font-mono">0 bit diubah</span>
+            </div>
+            <div class="rounded-lg overflow-hidden border border-[#E5E7EB] canvas-checkerboard flex items-center justify-center bg-[#FFFFFF] p-2 min-h-[200px]">
+              <canvas id="canvas-original-preview" class="max-w-full max-h-72 h-auto rounded"></canvas>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span id="stego-preview-title" class="font-medium text-[#2563EB]">Gambar Stego</span>
+              <span id="stego-preview-badge" class="text-gray-500 font-mono">Siap Unduh PNG</span>
+            </div>
+            <div class="rounded-lg overflow-hidden border border-[#E5E7EB] canvas-checkerboard flex items-center justify-center bg-[#FFFFFF] p-2 min-h-[200px]">
+              <canvas id="canvas-stego-preview" class="max-w-full max-h-72 h-auto rounded"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: EKSTRAK PESAN (DECODE)                                       -->
+    <!-- =================================================================== -->
+    <section id="panel-decode" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+        <!-- Kolom Kiri: Unggah Gambar Stego & Mode -->
+        <div class="lg:col-span-5">
+          <div class="bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-5 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-[#111827]">1. Unggah Gambar Stego (.PNG)</h2>
+              <button type="button" id="btn-use-encoded-for-decode" onclick="loadLastEncodedToDecode()" class="hidden text-xs font-medium px-2.5 py-1 rounded-lg bg-blue-50 text-[#2563EB] border border-blue-200 hover:bg-blue-100 transition-colors">
+                Muat Hasil Encode
+              </button>
+            </div>
+
+            <div id="decode-dropzone" onclick="document.getElementById('decode-file-input').click()" class="border-2 border-dashed border-gray-300 hover:border-[#2563EB] bg-[#F9FAFB] hover:bg-blue-50/30 rounded-xl p-6 text-center cursor-pointer transition-colors">
+              <input type="file" id="decode-file-input" accept="image/png, image/webp, image/jpeg" class="hidden" onchange="handleDecodeFileSelect(event)" />
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 text-gray-400 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+              </svg>
+              <p class="text-sm font-medium text-[#111827]">Pilih file gambar stego (.PNG)</p>
+              <p class="text-xs text-gray-500 mt-1">Memvalidasi header 9-byte <code class="font-mono text-gray-700">LSB1</code></p>
+            </div>
+
+            <div id="decode-preview-wrapper" class="hidden space-y-2">
+              <div class="rounded-lg overflow-hidden border border-[#E5E7EB] canvas-checkerboard max-h-44 flex items-center justify-center bg-[#FFFFFF]">
+                <img id="decode-thumb-img" alt="Pratinjau Gambar Stego" class="max-h-44 w-auto object-contain" />
+              </div>
+              <div id="decode-filename-badge" class="text-xs font-mono text-gray-600 truncate">
+                stego.png
+              </div>
+            </div>
+
+            <!-- Pilihan Mode Pembacaan Piksel -->
+            <div class="space-y-1.5">
+              <span class="text-xs font-medium text-gray-700 block">Mode Pembacaan Piksel:</span>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="border border-[#E5E7EB] rounded-lg p-2.5 cursor-pointer hover:border-[#2563EB] flex items-center gap-2 bg-[#F9FAFB]">
+                  <input type="radio" name="decode-mode" value="prng" checked onchange="onDecodeModeChange()" class="accent-[#2563EB]" />
+                  <span class="text-xs font-medium text-[#111827]">Acak PRNG</span>
+                </label>
+                <label class="border border-[#E5E7EB] rounded-lg p-2.5 cursor-pointer hover:border-[#2563EB] flex items-center gap-2 bg-[#F9FAFB]">
+                  <input type="radio" name="decode-mode" value="sequential" onchange="onDecodeModeChange()" class="accent-[#2563EB]" />
+                  <span class="text-xs font-medium text-[#111827]">Sekuensial</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Input Stego-Key Dekode -->
+            <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3.5 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label id="decode-key-label" for="decode-password" class="text-xs font-semibold text-[#111827]">
+                  Stego-Key (Wajib untuk Mode Acak PRNG)
+                </label>
+                <button type="button" onclick="togglePasswordVisibility('decode-password', this)" class="text-xs text-gray-500 hover:text-[#111827]">
+                  Tampilkan
+                </button>
+              </div>
+              <input type="password" id="decode-password" placeholder="Masukkan kata sandi / stego-key..." class="w-full bg-[#FFFFFF] border border-[#E5E7EB] focus:border-[#2563EB] rounded-lg px-3 py-2 text-sm text-[#111827] placeholder-gray-400 outline-none transition-colors" />
+            </div>
+
+            <button type="button" onclick="processDecode()" class="w-full px-4 py-2.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white font-medium text-sm transition-colors cursor-pointer">
+              Ekstrak &amp; Validasi Pesan
+            </button>
+          </div>
+        </div>
+
+        <!-- Kolom Kanan: Output Hasil Ekstraksi -->
+        <div class="lg:col-span-7">
+          <div class="bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-5 h-full flex flex-col justify-between space-y-4">
+            <div class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-[#111827]">2. Hasil Dekode Pesan</h2>
+                <button type="button" id="btn-copy-decoded" onclick="copyDecodedText()" class="hidden px-3 py-1.5 rounded-lg bg-[#FFFFFF] hover:bg-gray-50 text-[#2563EB] border border-[#E5E7EB] text-xs font-medium transition-colors">
+                  Salin Pesan
+                </button>
+              </div>
+
+              <!-- Status Awal -->
+              <div id="decode-empty-state" class="border border-[#E5E7EB] bg-[#F9FAFB] rounded-lg p-8 text-center space-y-1.5">
+                <p class="text-sm font-medium text-[#111827]">Belum Ada Pesan Diekstrak</p>
+                <p class="text-xs text-gray-500 max-w-md mx-auto">
+                  Unggah gambar PNG stego di sebelah kiri, pilih mode urutan piksel yang sesuai, lalu klik Ekstrak &amp; Validasi Pesan.
+                </p>
+              </div>
+
+              <!-- Kotak Diagnostik Error -->
+              <div id="decode-error-box" class="hidden bg-red-50 border border-red-200 rounded-lg p-4 space-y-2">
+                <div id="decode-error-title" class="text-sm font-semibold text-red-800">
+                  Header LSB1 Tidak Terdeteksi
+                </div>
+                <p id="decode-error-desc" class="text-xs text-red-700 leading-relaxed">
+                  Signature LSB1 tidak ditemukan pada gambar ini.
+                </p>
+                <div class="text-[11px] text-red-800 bg-white/80 border border-red-200 rounded p-2.5 space-y-1">
+                  <div class="font-semibold">Checklist Diagnostik:</div>
+                  <ul class="list-disc list-inside space-y-0.5 text-red-700">
+                    <li>Pastikan mode (<strong>Acak PRNG</strong> vs <strong>Sekuensial</strong>) sama dengan saat penyisipan.</li>
+                    <li>Jika menggunakan mode PRNG, pastikan <strong>Stego-Key</strong> tidak salah ketik (case-sensitive).</li>
+                    <li>Pastikan file gambar belum dikonversi ke <strong>JPG</strong> atau dikompresi oleh aplikasi pesan.</li>
+                  </ul>
+                </div>
+              </div>
+
+              <!-- Kotak Berhasil -->
+              <div id="decode-success-box" class="hidden space-y-3">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-2.5">
+                    <div class="text-[11px] text-gray-500">Header</div>
+                    <div class="text-xs font-mono font-semibold text-[#2563EB] mt-0.5">LSB1 (Valid)</div>
+                  </div>
+                  <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-2.5">
+                    <div class="text-[11px] text-gray-500">Flag Enkripsi</div>
+                    <div id="decode-meta-flag" class="text-xs font-mono font-semibold text-[#111827] mt-0.5">-</div>
+                  </div>
+                  <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-2.5">
+                    <div class="text-[11px] text-gray-500">Ukuran Payload</div>
+                    <div id="decode-meta-bytes" class="text-xs font-mono font-semibold text-[#111827] mt-0.5">0 byte</div>
+                  </div>
+                  <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-2.5">
+                    <div class="text-[11px] text-gray-500">Panjang Teks</div>
+                    <div id="decode-meta-chars" class="text-xs font-mono font-semibold text-[#111827] mt-0.5">0 karakter</div>
+                  </div>
+                </div>
+
+                <div>
+                  <label for="decoded-message-output" class="text-xs font-medium text-gray-700 block mb-1.5">Isi Pesan Rahasia (UTF-8):</label>
+                  <textarea id="decoded-message-output" rows="7" readonly class="w-full bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3 text-sm text-[#111827] font-mono outline-none resize-y"></textarea>
+                </div>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-[#E5E7EB] text-xs text-gray-500">
+              Ekstraksi membaca bit ke-0 (<code class="font-mono text-gray-700">kanal &amp; 1</code>) sesuai urutan piksel yang dipilih.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: EVALUASI KUALITAS (MSE & PSNR + PETA SELISIH)                -->
+    <!-- =================================================================== -->
+    <section id="panel-quality" class="hidden space-y-6">
+      <div class="bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#E5E7EB]">
+          <div>
+            <h2 class="text-base font-semibold text-[#111827]">Kalkulator Kualitas Citra (MSE &amp; PSNR)</h2>
+            <p class="text-xs text-gray-600 mt-0.5">Bandingkan piksel Cover Image dengan Stego Image untuk mengukur distorsi visual secara objektif.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="syncMetricsFromEncodeTab()" class="px-3.5 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#2563EB] border border-blue-200 text-xs font-medium transition-colors cursor-pointer">
+              Muat dari Tab 1 (Encode)
+            </button>
+            <button type="button" onclick="calculateAndRenderMetrics()" class="px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-medium transition-colors cursor-pointer">
+              Hitung MSE &amp; PSNR
+            </button>
+          </div>
+        </div>
+
+        <!-- Dua Kolom Unggah Cover vs Stego -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <!-- Gambar 1: Cover Image -->
+          <div class="border border-[#E5E7EB] rounded-xl p-4 bg-[#F9FAFB] space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-[#111827]">1. Gambar Asli (Cover Image)</span>
+              <button type="button" onclick="document.getElementById('metrics-cover-input').click()" class="text-xs font-medium text-[#2563EB] hover:underline">
+                Pilih File Gambar
+              </button>
+              <input type="file" id="metrics-cover-input" accept="image/png, image/jpeg, image/webp" class="hidden" onchange="handleMetricsFileSelect(event, 'cover')" />
+            </div>
+
+            <div id="metrics-cover-preview-box" class="hidden space-y-2">
+              <div class="rounded-lg overflow-hidden border border-[#E5E7EB] canvas-checkerboard max-h-48 flex items-center justify-center bg-[#FFFFFF]">
+                <img id="metrics-cover-thumb" alt="Cover Image Evaluasi" class="max-h-48 w-auto object-contain" />
+              </div>
+              <div id="metrics-cover-dim" class="text-xs font-mono text-gray-600 truncate">-</div>
+            </div>
+          </div>
+
+          <!-- Gambar 2: Stego Image -->
+          <div class="border border-[#E5E7EB] rounded-xl p-4 bg-[#F9FAFB] space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-[#111827]">2. Gambar Uji (Stego Image)</span>
+              <button type="button" onclick="document.getElementById('metrics-stego-input').click()" class="text-xs font-medium text-[#2563EB] hover:underline">
+                Pilih File Gambar
+              </button>
+              <input type="file" id="metrics-stego-input" accept="image/png, image/jpeg, image/webp" class="hidden" onchange="handleMetricsFileSelect(event, 'stego')" />
+            </div>
+
+            <div id="metrics-stego-preview-box" class="hidden space-y-2">
+              <div class="rounded-lg overflow-hidden border border-[#E5E7EB] canvas-checkerboard max-h-48 flex items-center justify-center bg-[#FFFFFF]">
+                <img id="metrics-stego-thumb" alt="Stego Image Evaluasi" class="max-h-48 w-auto object-contain" />
+              </div>
+              <div id="metrics-stego-dim" class="text-xs font-mono text-gray-600 truncate">-</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hasil Perhitungan MSE, PSNR, dan Peta Selisih Piksel -->
+      <div id="metrics-output-section" class="hidden bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-5">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3.5">
+            <div class="text-[11px] text-gray-500">MSE Kanal Red (R)</div>
+            <div id="metric-mse-r" class="text-sm font-mono font-semibold text-[#111827] mt-1">0.000000</div>
+          </div>
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3.5">
+            <div class="text-[11px] text-gray-500">MSE Kanal Green (G)</div>
+            <div id="metric-mse-g" class="text-sm font-mono font-semibold text-[#111827] mt-1">0.000000</div>
+          </div>
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3.5">
+            <div class="text-[11px] text-gray-500">MSE Kanal Blue (B)</div>
+            <div id="metric-mse-b" class="text-sm font-mono font-semibold text-[#111827] mt-1">0.000000</div>
+          </div>
+          <div class="bg-blue-50/60 border border-blue-200 rounded-lg p-3.5">
+            <div class="text-[11px] text-blue-700 font-medium">MSE Total RGB</div>
+            <div id="metric-mse-total" class="text-sm font-mono font-bold text-[#2563EB] mt-1">0.000000</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div class="lg:col-span-5 bg-[#F9FAFB] border border-[#E5E7EB] rounded-xl p-4 space-y-3">
+            <div>
+              <div class="text-xs text-gray-500">Peak Signal-to-Noise Ratio (PSNR)</div>
+              <div id="metric-psnr-value" class="text-2xl font-mono font-bold text-[#111827] mt-0.5">0.0000 dB</div>
+              <div id="metric-psnr-formula" class="text-[11px] font-mono text-gray-500 mt-1">-</div>
+            </div>
+
+            <div class="pt-2 border-t border-[#E5E7EB]">
+              <div class="text-xs text-gray-500">Penilaian Kualitas Visual</div>
+              <span id="metric-quality-badge" class="inline-block text-xs font-semibold px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 mt-1.5">-</span>
+              <p id="metric-quality-desc" class="text-xs text-gray-600 mt-2 leading-relaxed">-</p>
+            </div>
+
+            <div class="pt-2 border-t border-[#E5E7EB] space-y-0.5">
+              <div class="text-xs text-gray-500">Statistik Perubahan Kanal RGB</div>
+              <div id="metric-changed-channels" class="text-xs font-mono font-semibold text-[#111827]">0 / 0 kanal</div>
+              <div id="metric-changed-percent" class="text-[11px] text-gray-500">Persentase kanal/bit berubah: 0%</div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-7 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-[#111827]">Peta Selisih Piksel (<code class="font-mono">|Cover - Stego| &times; 255</code>)</span>
+              <span class="text-gray-500">Hitam = identik, Titik terang = bit berubah</span>
+            </div>
+            <div class="rounded-xl overflow-hidden border border-[#E5E7EB] bg-black flex items-center justify-center p-2 min-h-[220px]">
+              <canvas id="canvas-diff-map" class="max-w-full max-h-72 h-auto rounded"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: SIMULATOR PIXEL & PRNG                                       -->
+    <!-- =================================================================== -->
+    <section id="panel-inspect" class="hidden space-y-6">
+      <!-- Bagian 1: Simulator Manipulasi Bit 1 Piksel RGB -->
+      <div class="bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold text-[#111827]">Simulator Manipulasi Bit 1 Piksel RGB</h2>
+            <p class="text-xs text-gray-600 mt-0.5">Ubah intensitas warna asli (0–255) dan pilih 3 bit pesan yang disisipkan untuk melihat perubahan biner Bit 7 (MSB) vs Bit 0 (LSB).</p>
+          </div>
+          <code class="text-xs font-mono px-3 py-1.5 rounded-lg bg-blue-50 text-[#2563EB] border border-blue-200 self-start sm:self-auto">
+            C' = (C &amp; 0xFE) | bit
+          </code>
+        </div>
+
+        <!-- 3 Kontrol Slider R, G, B -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <!-- Kanal Red -->
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-[#111827]">Kanal Red (R)</span>
+              <span class="font-mono text-gray-600">Asli: <strong id="sim-r-orig-label" class="text-[#111827]">113</strong> &rarr; Hasil: <strong id="sim-r-val" class="text-[#2563EB]">112</strong></span>
+            </div>
+            <input type="range" id="sim-r-slider" min="0" max="255" value="113" oninput="updatePixelSimulator()" class="w-full accent-[#2563EB] cursor-pointer" />
+            <div class="flex items-center justify-between text-xs">
+              <label for="sim-r-bit-select" class="text-gray-600">Sisipkan bit pesan R:</label>
+              <select id="sim-r-bit-select" onchange="updatePixelSimulator()" class="bg-[#FFFFFF] border border-[#E5E7EB] rounded px-2 py-1 font-mono text-xs text-[#111827]">
+                <option value="0" selected>0</option>
+                <option value="1">1</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Kanal Green -->
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-[#111827]">Kanal Green (G)</span>
+              <span class="font-mono text-gray-600">Asli: <strong id="sim-g-orig-label" class="text-[#111827]">214</strong> &rarr; Hasil: <strong id="sim-g-val" class="text-[#2563EB]">215</strong></span>
+            </div>
+            <input type="range" id="sim-g-slider" min="0" max="255" value="214" oninput="updatePixelSimulator()" class="w-full accent-[#2563EB] cursor-pointer" />
+            <div class="flex items-center justify-between text-xs">
+              <label for="sim-g-bit-select" class="text-gray-600">Sisipkan bit pesan G:</label>
+              <select id="sim-g-bit-select" onchange="updatePixelSimulator()" class="bg-[#FFFFFF] border border-[#E5E7EB] rounded px-2 py-1 font-mono text-xs text-[#111827]">
+                <option value="0">0</option>
+                <option value="1" selected>1</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Kanal Blue -->
+          <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-semibold text-[#111827]">Kanal Blue (B)</span>
+              <span class="font-mono text-gray-600">Asli: <strong id="sim-b-orig-label" class="text-[#111827]">95</strong> &rarr; Hasil: <strong id="sim-b-val" class="text-[#2563EB]">94</strong></span>
+            </div>
+            <input type="range" id="sim-b-slider" min="0" max="255" value="95" oninput="updatePixelSimulator()" class="w-full accent-[#2563EB] cursor-pointer" />
+            <div class="flex items-center justify-between text-xs">
+              <label for="sim-b-bit-select" class="text-gray-600">Sisipkan bit pesan B:</label>
+              <select id="sim-b-bit-select" onchange="updatePixelSimulator()" class="bg-[#FFFFFF] border border-[#E5E7EB] rounded px-2 py-1 font-mono text-xs text-[#111827]">
+                <option value="0" selected>0</option>
+                <option value="1">1</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabel Representasi Biner 8-Bit -->
+        <div class="overflow-x-auto border border-[#E5E7EB] rounded-lg">
+          <table class="w-full text-center font-mono text-xs border-collapse">
+            <thead>
+              <tr class="bg-[#F9FAFB] border-b border-[#E5E7EB] text-gray-600">
+                <th class="py-2.5 px-3 text-left font-sans font-semibold text-[#111827]">Kanal &amp; Status</th>
+                <th class="py-2 px-2 bg-amber-50/70 text-amber-900 border-x border-[#E5E7EB]">
+                  <div>Bit 7 (MSB)</div>
+                  <div class="text-[10px] font-normal">2&sup7; = 128</div>
+                </th>
+                <th class="py-2 px-2"><div>Bit 6</div><div class="text-[10px] text-gray-400">64</div></th>
+                <th class="py-2 px-2"><div>Bit 5</div><div class="text-[10px] text-gray-400">32</div></th>
+                <th class="py-2 px-2"><div>Bit 4</div><div class="text-[10px] text-gray-400">16</div></th>
+                <th class="py-2 px-2"><div>Bit 3</div><div class="text-[10px] text-gray-400">8</div></th>
+                <th class="py-2 px-2"><div>Bit 2</div><div class="text-[10px] text-gray-400">4</div></th>
+                <th class="py-2 px-2"><div>Bit 1</div><div class="text-[10px] text-gray-400">2</div></th>
+                <th class="py-2 px-2 bg-blue-50/90 text-[#2563EB] border-l border-[#E5E7EB]">
+                  <div>Bit 0 (LSB)</div>
+                  <div class="text-[10px] font-normal">2&sup0; = 1</div>
+                </th>
+                <th class="py-2.5 px-3 border-l border-[#E5E7EB] font-sans font-semibold text-[#111827]">Desimal</th>
+              </tr>
+            </thead>
+            <tbody id="sim-bit-table-body" class="divide-y divide-[#E5E7EB]"></tbody>
+          </table>
+        </div>
+
+        <!-- Perbandingan Swatch Warna Asli vs Stego -->
+        <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-4">
+            <div class="flex items-center gap-2.5">
+              <div id="sim-orig-swatch" class="w-9 h-9 rounded-lg border border-gray-300 shadow-inner" style="background-color: rgb(113, 214, 95);"></div>
+              <div class="text-xs">
+                <div class="font-semibold text-[#111827]">Warna Piksel Asli</div>
+                <div id="sim-orig-rgb-text" class="font-mono text-gray-500">rgb(113, 214, 95)</div>
+              </div>
+            </div>
+            <span class="text-gray-400 font-mono">&rarr;</span>
+            <div class="flex items-center gap-2.5">
+              <div id="sim-stego-swatch" class="w-9 h-9 rounded-lg border border-gray-300 shadow-inner" style="background-color: rgb(112, 215, 94);"></div>
+              <div class="text-xs">
+                <div class="font-semibold text-[#2563EB]">Warna Piksel Stego</div>
+                <div id="sim-stego-rgb-text" class="font-mono text-gray-500">rgb(112, 215, 94)</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-xs text-gray-600">
+            3 Bit Tersimpan: <strong id="sim-3bits-label" class="font-mono text-[#2563EB]">0 1 0</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bagian 2: Simulator Visual Pengacakan Piksel PRNG (Grid 8x4) -->
+      <div class="bg-[#FFFFFF] border border-[#E5E7EB] rounded-xl p-5 sm:p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-semibold text-[#111827]">Simulasi Permutasi Piksel PRNG (Grid 8&times;4 = 32 Piksel)</h2>
+            <p class="text-xs text-gray-600 mt-0.5">Menampilkan 10 piksel pertama yang dipilih algoritma FNV-1a + Mulberry32 + Fisher-Yates berdasarkan Stego-Key.</p>
+          </div>
+          <span id="prng-seed-badge" class="text-xs font-mono px-2.5 py-1 rounded bg-gray-100 text-gray-700 border border-[#E5E7EB]">
+            Seed (:pos): 0x00000000
+          </span>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <input type="text" id="sim-prng-key-input" value="rahasia_banda_aceh" oninput="updatePrngGridSimulator()" placeholder="Ketik Stego-Key untuk melihat perubahan urutan piksel..." class="flex-1 bg-[#FFFFFF] border border-[#E5E7EB] focus:border-[#2563EB] rounded-lg px-3 py-2 text-sm text-[#111827] font-mono outline-none" />
+          <button type="button" onclick="randomizePrngSimKey()" class="px-4 py-2 rounded-lg bg-[#FFFFFF] hover:bg-gray-50 text-[#2563EB] border border-[#E5E7EB] text-xs font-medium transition-colors cursor-pointer">
+            Acak Stego-Key
+          </button>
+        </div>
+
+        <div class="text-xs text-gray-600 bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg px-3 py-2 font-mono overflow-x-auto">
+          Urutan 10 piksel pertama: <span id="prng-first-10-list" class="text-[#2563EB] font-semibold">-</span>
+        </div>
+
+        <!-- Grid 8 kolom x 4 baris -->
+        <div id="prng-visual-grid" class="grid grid-cols-4 sm:grid-cols-8 gap-2"></div>
+
+        <div class="bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg p-3.5 text-xs text-gray-600 leading-relaxed">
+          Setiap perubahan kunci akan menghasilkan urutan piksel acak baru yang <strong class="text-gray-900">100% deterministik</strong> (selalu sama di sisi pengirim dan penerima selama <code class="font-mono text-gray-800">Stego-Key</code> identik).
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 5: PENJELASAN LENGKAP LSB                                       -->
+    <!-- =================================================================== -->
+    <section id="panel-guide" class="hidden space-y-6">
+      <!-- Kartu Pengantar Utama -->
+      <div class="bg-white border border-gray-200 rounded-lg p-5 sm:p-6 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-base sm:text-lg font-bold text-gray-900">Dokumentasi Teknis Steganografi Least Significant Bit (LSB)</h2>
+          <span class="text-xs font-mono px-2.5 py-1 rounded bg-gray-100 text-gray-700 border border-gray-200">Domain Spasial &bull; Citra RGB</span>
+        </div>
+        <p class="text-sm text-gray-600 leading-relaxed">
+          <strong class="text-gray-900">Least Significant Bit (LSB)</strong> adalah bit paling kanan dalam representasi bilangan biner yang memiliki bobot nilai terkecil (<span class="font-mono text-gray-800">2⁰ = 1</span>). Dalam keamanan informasi dan pengolahan citra digital, steganografi LSB menyembunyikan data rahasia ke dalam bit paling tidak berpengaruh pada setiap komponen warna piksel gambar (*cover image*), sehingga perubahan intensitas warnanya hanya bergeser maksimal <span class="font-mono text-gray-800">±1</span> satuan dan tidak dapat dibedakan oleh mata manusia.
+        </p>
+      </div>
+
+      <!-- Bagian A: Konsep Dasar & Operasi Bitwise -->
+      <div class="bg-white border border-gray-200 rounded-lg p-5 sm:p-6 space-y-4">
+        <div class="border-b border-gray-200 pb-3">
+          <span class="text-xs font-mono text-blue-600 font-semibold uppercase tracking-wide">Bagian 1</span>
+          <h3 class="text-base font-semibold text-gray-900 mt-0.5">Konsep Biner (MSB vs LSB) &amp; Operasi Bitwise Inti</h3>
+        </div>
+
+        <p class="text-sm text-gray-600 leading-relaxed">
+          Pada citra digital berwarna standar <strong class="text-gray-900">RGB 24-bit</strong>, setiap piksel tersusun atas tiga kanal warna—<strong class="text-gray-900">Red (R)</strong>, <strong class="text-gray-900">Green (G)</strong>, dan <strong class="text-gray-900">Blue (B)</strong>—yang masing-masing direpresentasikan oleh bilangan bulat 8-bit bernilai <span class="font-mono text-gray-800">0</span> hingga <span class="font-mono text-gray-800">255</span>:
+        </p>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-amber-50/60 border border-amber-200 rounded-lg p-4 space-y-1.5">
+            <div class="text-xs font-mono font-semibold text-amber-800">MSB (Most Significant Bit &mdash; Bit ke-7)</div>
+            <p class="text-xs text-gray-700 leading-relaxed">
+              Bit paling kiri dengan bobot nilai <span class="font-mono font-semibold">2⁷ = 128</span>. Mengubah bit ini menggeser kecerahan warna sebesar 128 tingkat sekaligus sehingga langsung merusak tampilan visual gambar.
+            </p>
+          </div>
+          <div class="bg-blue-50/60 border border-blue-200 rounded-lg p-4 space-y-1.5">
+            <div class="text-xs font-mono font-semibold text-blue-800">LSB (Least Significant Bit &mdash; Bit ke-0)</div>
+            <p class="text-xs text-gray-700 leading-relaxed">
+              Bit paling kanan dengan bobot nilai <span class="font-mono font-semibold">2⁰ = 1</span>. Mengubah bit ini hanya menaikkan atau menurunkan intensitas warna sebesar <span class="font-mono font-semibold">&Delta; &isin; {-1, 0, +1}</span> dari 256 tingkat warna.
+            </p>
+          </div>
+        </div>
+
+        <!-- Contoh Numerik Konkret -->
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-3">
+          <div class="text-xs font-semibold text-gray-900">Contoh Numerik Penyisipan 3 Bit Pesan (<span class="font-mono text-blue-600">0 1 0</span>) pada 1 Piksel RGB:</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono">
+            <div class="bg-white border border-gray-200 rounded-lg p-3 space-y-1">
+              <div class="font-sans font-semibold text-gray-800">Kanal Red (Sisip bit <span class="text-blue-600">0</span>)</div>
+              <div class="text-gray-500">Asli : 111 = 0110111<span class="underline">1</span></div>
+              <div class="text-gray-900">Stego: 110 = 0110111<span class="text-blue-600 font-bold">0</span></div>
+              <div class="text-[11px] text-gray-500">Selisih intensitas: -1</div>
+            </div>
+            <div class="bg-white border border-gray-200 rounded-lg p-3 space-y-1">
+              <div class="font-sans font-semibold text-gray-800">Kanal Green (Sisip bit <span class="text-blue-600">1</span>)</div>
+              <div class="text-gray-500">Asli : 144 = 1001000<span class="underline">0</span></div>
+              <div class="text-gray-900">Stego: 145 = 1001000<span class="text-blue-600 font-bold">1</span></div>
+              <div class="text-[11px] text-gray-500">Selisih intensitas: +1</div>
+            </div>
+            <div class="bg-white border border-gray-200 rounded-lg p-3 space-y-1">
+              <div class="font-sans font-semibold text-gray-800">Kanal Blue (Sisip bit <span class="text-blue-600">0</span>)</div>
+              <div class="text-gray-500">Asli : 173 = 1010110<span class="underline">1</span></div>
+              <div class="text-gray-900">Stego: 172 = 1010110<span class="text-blue-600 font-bold">0</span></div>
+              <div class="text-[11px] text-gray-500">Selisih intensitas: -1</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Rumus Operasi Bitwise & Perlindungan Alpha -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-2">
+            <div class="text-xs font-semibold text-gray-900">Operasi Bitwise Penyisipan &amp; Ekstraksi</div>
+            <div class="font-mono text-xs bg-white border border-gray-200 rounded p-2.5 space-y-1.5 text-gray-800">
+              <div><span class="text-blue-600 font-semibold">Encode:</span> C' = (C &amp; 0xFE) | bit_pesan</div>
+              <div><span class="text-blue-600 font-semibold">Decode:</span> bit_pesan = C' &amp; 1</div>
+            </div>
+            <p class="text-xs text-gray-600 leading-relaxed">
+              Masker <code class="font-mono text-gray-800">0xFE</code> (<code class="font-mono">11111110₂</code>) mengosongkan bit ke-0 tanpa mengubah 7 bit atas, lalu operator OR (<code class="font-mono">|</code>) menempatkan bit pesan baru.
+            </p>
+          </div>
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-2">
+            <div class="text-xs font-semibold text-gray-900">Perlindungan Alpha Channel (Alpha = 255)</div>
+            <p class="text-xs text-gray-600 leading-relaxed">
+              Pada citra RGBA 32-bit di HTML5 Canvas, browser menggunakan mekanisme <em>premultiplied alpha</em> saat merender piksel semi-transparan (<code class="font-mono">A &lt; 255</code>) yang menyebabkan pembulatan nilai R, G, dan B. Oleh karena itu, aplikasi ini mengunci kanal Alpha pada <code class="font-mono text-gray-800">255</code> agar bit LSB RGB tetap utuh saat diekspor ke PNG.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bagian B: Kapasitas Penyimpanan & Arsitektur Header 9-Byte -->
+      <div class="bg-white border border-gray-200 rounded-lg p-5 sm:p-6 space-y-4">
+        <div class="border-b border-gray-200 pb-3">
+          <span class="text-xs font-mono text-blue-600 font-semibold uppercase tracking-wide">Bagian 2</span>
+          <h3 class="text-base font-semibold text-gray-900 mt-0.5">Kapasitas Payload &amp; Arsitektur Header Biner 9-Byte</h3>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-2">
+            <div class="text-xs font-semibold text-gray-900">Rumus Kapasitas Penyimpanan</div>
+            <div class="font-mono text-xs bg-white border border-gray-200 rounded p-2.5 space-y-1 text-gray-800">
+              <div>Kapasitas Total (bit) = W &times; H &times; 3</div>
+              <div>Kapasitas Bersih (byte) = &lfloor;(W &times; H &times; 3) / 8&rfloor; - 9</div>
+            </div>
+            <p class="text-xs text-gray-600 leading-relaxed">
+              Contoh: Gambar beresolusi <span class="font-mono text-gray-800">1024 &times; 640</span> memiliki <span class="font-mono">655.360</span> piksel, sehingga menyediakan <span class="font-mono">1.966.080 bit</span> atau <strong class="text-gray-900">245.751 byte</strong> kapasitas bersih pesan UTF-8.
+            </p>
+          </div>
+
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-2">
+            <div class="text-xs font-semibold text-gray-900">Struktur Paket Data (9-Byte Header + Payload)</div>
+            <div class="grid grid-cols-4 gap-1.5 text-center font-mono text-[11px] pt-1">
+              <div class="bg-blue-50 border border-blue-200 rounded p-2">
+                <div class="font-bold text-blue-700">Byte 0..3</div>
+                <div class="text-gray-800 mt-0.5">"LSB1"</div>
+                <div class="text-[10px] text-gray-500 font-sans mt-0.5">Magic ID (4B)</div>
+              </div>
+              <div class="bg-white border border-gray-200 rounded p-2">
+                <div class="font-bold text-gray-900">Byte 4</div>
+                <div class="text-gray-800 mt-0.5">0x01 / 0x00</div>
+                <div class="text-[10px] text-gray-500 font-sans mt-0.5">Flag Kunci (1B)</div>
+              </div>
+              <div class="bg-white border border-gray-200 rounded p-2">
+                <div class="font-bold text-gray-900">Byte 5..8</div>
+                <div class="text-gray-800 mt-0.5">UInt32 BE</div>
+                <div class="text-[10px] text-gray-500 font-sans mt-0.5">Panjang (4B)</div>
+              </div>
+              <div class="bg-gray-100 border border-gray-300 rounded p-2">
+                <div class="font-bold text-gray-900">Byte 9..N</div>
+                <div class="text-gray-800 mt-0.5">UTF-8</div>
+                <div class="text-[10px] text-gray-500 font-sans mt-0.5">Isi Pesan</div>
+              </div>
+            </div>
+            <p class="text-xs text-gray-600 leading-relaxed pt-1">
+              Header memungkinkan penerima memverifikasi integritas gambar serta menghentikan ekstraksi bit tepat pada akhir pesan.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bagian C: Alur Kerja Encoding & Decoding -->
+      <div class="bg-white border border-gray-200 rounded-lg p-5 sm:p-6 space-y-4">
+        <div class="border-b border-gray-200 pb-3">
+          <span class="text-xs font-mono text-blue-600 font-semibold uppercase tracking-wide">Bagian 3</span>
+          <h3 class="text-base font-semibold text-gray-900 mt-0.5">Alur Kerja Encoding &amp; Decoding (5 Tahap)</h3>
+        </div>
+
+        <ol class="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
+          <li class="bg-gray-50 border border-gray-200 rounded-lg p-3.5 space-y-1.5">
+            <span class="inline-block font-mono font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">Tahap 1</span>
+            <div class="font-semibold text-gray-900">Serialisasi &amp; Enkripsi</div>
+            <p class="text-gray-600 leading-relaxed">Teks dikonversi ke byte UTF-8, dienkripsi XOR keystream (jika memakai kunci), lalu digabung dengan header 9-byte menjadi aliran bit.</p>
+          </li>
+          <li class="bg-gray-50 border border-gray-200 rounded-lg p-3.5 space-y-1.5">
+            <span class="inline-block font-mono font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">Tahap 2</span>
+            <div class="font-semibold text-gray-900">Penentuan Urutan Piksel</div>
+            <p class="text-gray-600 leading-relaxed">Indeks piksel ditelusuri secara berurutan (sekuensial) atau diacak tanpa tabrakan menggunakan PRNG berbasis <em>Stego-Key</em>.</p>
+          </li>
+          <li class="bg-gray-50 border border-gray-200 rounded-lg p-3.5 space-y-1.5">
+            <span class="inline-block font-mono font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">Tahap 3</span>
+            <div class="font-semibold text-gray-900">Substitusi Bitwise RGB</div>
+            <p class="text-gray-600 leading-relaxed">Setiap piksel menampung 3 bit pesan pada bit ke-0 kanal Red, Green, dan Blue dengan selisih warna maksimal &plusmn;1.</p>
+          </li>
+          <li class="bg-gray-50 border border-gray-200 rounded-lg p-3.5 space-y-1.5">
+            <span class="inline-block font-mono font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">Tahap 4</span>
+            <div class="font-semibold text-gray-900">Ekspor Format Lossless</div>
+            <p class="text-gray-600 leading-relaxed">Matriks piksel stego disimpan sebagai berkas <strong>.PNG</strong> atau <strong>.BMP</strong> tanpa kompresi agar nilai bit LSB tetap presisi.</p>
+          </li>
+          <li class="bg-gray-50 border border-gray-200 rounded-lg p-3.5 space-y-1.5">
+            <span class="inline-block font-mono font-bold text-blue-600 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">Tahap 5</span>
+            <div class="font-semibold text-gray-900">Validasi &amp; Rekonstruksi</div>
+            <p class="text-gray-600 leading-relaxed">Penerima membaca ulang bit ke-0 dengan urutan piksel yang sama, memvalidasi header <code class="font-mono">LSB1</code>, lalu mendekode teks asli.</p>
+          </li>
+        </ol>
+      </div>
+
+      <!-- Bagian D: Pengacakan Piksel PRNG Berbasis Stego-Key -->
+      <div class="bg-white border border-gray-200 rounded-lg p-5 sm:p-6 space-y-4">
+        <div class="border-b border-gray-200 pb-3">
+          <span class="text-xs font-mono text-blue-600 font-semibold uppercase tracking-wide">Bagian 4</span>
+          <h3 class="text-base font-semibold text-gray-900 mt-0.5">Pengacakan Urutan Piksel PRNG Berbasis Stego-Key</h3>
+        </div>
+
+        <p class="text-sm text-gray-600 leading-relaxed">
+          Pada LSB sekuensial standar, penyisipan dimulai dari pojok kiri atas <span class="font-mono text-gray-800">(0, 0)</span> sehingga pesan kecil menumpuk di baris-baris awal gambar dan memunculkan pita <em>noise</em> saat divisualisasikan. Untuk mengatasinya, aplikasi ini menerapkan tiga mekanisme kriptografis deterministik:
+        </p>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-1.5">
+            <div class="font-semibold text-gray-900">1. FNV-1a 32-Bit Hash &amp; Domain Separation</div>
+            <p class="text-gray-600 leading-relaxed">
+              <em>Stego-Key</em> diturunkan menjadi dua <em>seed</em> integer 32-bit terpisah: <code class="font-mono text-gray-800">hash(key + ":pos")</code> untuk mengacak koordinat piksel dan <code class="font-mono text-gray-800">hash(key + ":enc")</code> untuk mengenkripsi isi payload.
+            </p>
+          </div>
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-1.5">
+            <div class="font-semibold text-gray-900">2. Mulberry32 Seeded PRNG</div>
+            <p class="text-gray-600 leading-relaxed">
+              Pembangkit bilangan acak semu deterministik yang menghasilkan deretan angka pecahan identik di sisi pengirim maupun penerima asalkan <em>seed</em> kuncinya sama persis.
+            </p>
+          </div>
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-1.5">
+            <div class="font-semibold text-gray-900">3. Fisher-Yates Shuffle (Tanpa Kolisi)</div>
+            <p class="text-gray-600 leading-relaxed">
+              Mengacak seluruh indeks piksel <code class="font-mono text-gray-800">[0 .. N-1]</code> secara permutasi penuh sehingga tidak ada satu pun piksel yang terpilih dua kali atau menimpa bit sebelumnya.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bagian E: Perbandingan Varian LSB & Metrik Evaluasi Kualitas (MSE & PSNR) -->
+      <div class="bg-white border border-gray-200 rounded-lg p-5 sm:p-6 space-y-4">
+        <div class="border-b border-gray-200 pb-3">
+          <span class="text-xs font-mono text-blue-600 font-semibold uppercase tracking-wide">Bagian 5</span>
+          <h3 class="text-base font-semibold text-gray-900 mt-0.5">Varian Metode LSB &amp; Metrik Evaluasi Kualitas (MSE &amp; PSNR)</h3>
+        </div>
+
+        <div class="overflow-x-auto border border-gray-200 rounded-lg">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-gray-50 border-b border-gray-200 text-gray-700 font-semibold">
+                <th class="py-2.5 px-3.5">Varian Metode LSB</th>
+                <th class="py-2.5 px-3.5">Mekanisme Penyisipan</th>
+                <th class="py-2.5 px-3.5">Kapasitas</th>
+                <th class="py-2.5 px-3.5">Karakteristik &amp; Keamanan</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-200 text-gray-600">
+              <tr>
+                <td class="py-2.5 px-3.5 font-medium text-gray-900">1-Bit LSB Sekuensial</td>
+                <td class="py-2.5 px-3.5">Menimpa bit ke-0 berurutan dari piksel (0,0).</td>
+                <td class="py-2.5 px-3.5 font-mono">3 bit/piksel</td>
+                <td class="py-2.5 px-3.5">Sangat cepat, tetapi pola bit menumpuk di bagian atas gambar.</td>
+              </tr>
+              <tr class="bg-blue-50/30">
+                <td class="py-2.5 px-3.5 font-medium text-blue-700">PRNG-Scattered LSB</td>
+                <td class="py-2.5 px-3.5">Menyebar bit ke piksel acak via <em>Stego-Key</em>.</td>
+                <td class="py-2.5 px-3.5 font-mono">3 bit/piksel</td>
+                <td class="py-2.5 px-3.5">Menghilangkan batas visual pada <em>bit-plane</em> dan butuh kunci untuk dekode.</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-3.5 font-medium text-gray-900">LSB Matching (&plusmn;1)</td>
+                <td class="py-2.5 px-3.5">Menambah/mengurangi nilai piksel &plusmn;1 secara acak.</td>
+                <td class="py-2.5 px-3.5 font-mono">3 bit/piksel</td>
+                <td class="py-2.5 px-3.5">Menghindari asimetri pasangan nilai genap-ganjil (<em>Pair of Values</em>).</td>
+              </tr>
+              <tr>
+                <td class="py-2.5 px-3.5 font-medium text-gray-900">Multi-Bit LSB (2&ndash;3 bit)</td>
+                <td class="py-2.5 px-3.5">Mengganti 2 hingga 3 bit paling kanan per kanal.</td>
+                <td class="py-2.5 px-3.5 font-mono">6&ndash;9 bit/piksel</td>
+                <td class="py-2.5 px-3.5">Kapasitas berlipat ganda, tetapi mulai memunculkan gradasi kasar.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-2">
+            <div class="text-xs font-semibold text-gray-900">Mean Squared Error (MSE)</div>
+            <div class="font-mono text-xs bg-white border border-gray-200 rounded p-2.5 text-gray-800">
+              MSE = (1 / 3WH) &Sigma; (I(x,y,c) - I'(x,y,c))&sup2;
+            </div>
+            <p class="text-xs text-gray-600 leading-relaxed">
+              Mengukur rata-rata kuadrat selisih intensitas seluruh kanal Red, Green, dan Blue antara citra asli (<code class="font-mono">I</code>) dan citra stego (<code class="font-mono">I'</code>). Semakin mendekati <code class="font-mono">0</code>, semakin identik kedua gambar.
+            </p>
+          </div>
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-2">
+            <div class="text-xs font-semibold text-gray-900">Peak Signal-to-Noise Ratio (PSNR)</div>
+            <div class="font-mono text-xs bg-white border border-gray-200 rounded p-2.5 text-gray-800">
+              PSNR = 10 &middot; log10(255&sup2; / MSE) dB
+            </div>
+            <p class="text-xs text-gray-600 leading-relaxed">
+              Pada penyisipan 1-bit LSB penuh (sekitar 50% bit berubah sebesar &plusmn;1), nilai <span class="font-mono text-gray-800">MSE &approx; 0,5</span> menghasilkan <strong class="text-gray-900">PSNR &approx; 51,14 dB</strong>&mdash;jauh di atas ambang persepsi mata manusia (<span class="font-mono">35 dB</span>).
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bagian F: Batasan Format File & Deteksi Steganalisis -->
+      <div class="bg-white border border-gray-200 rounded-lg p-5 sm:p-6 space-y-4">
+        <div class="border-b border-gray-200 pb-3">
+          <span class="text-xs font-mono text-blue-600 font-semibold uppercase tracking-wide">Bagian 6</span>
+          <h3 class="text-base font-semibold text-gray-900 mt-0.5">Batasan Format File (PNG vs JPEG) &amp; Teknik Steganalisis</h3>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div class="bg-red-50/50 border border-red-200 rounded-lg p-4 space-y-1.5">
+            <div class="font-semibold text-red-900">Mengapa Kompresi Lossy (JPEG) Merusak Pesan?</div>
+            <p class="text-gray-700 leading-relaxed">
+              Format <strong>JPEG</strong> maupun pengiriman foto terkompresi melalui aplikasi pesan instan menerapkan <em>Discrete Cosine Transform</em> (DCT) dan kuantisasi pada blok <span class="font-mono">8 &times; 8</span> piksel. Proses ini membuang detail frekuensi tinggi, membulatkan nilai warna piksel, dan menghancurkan seluruh bit LSB. Selalu gunakan format <em>lossless</em> seperti <strong>PNG</strong> atau <strong>BMP</strong>.
+            </p>
+          </div>
+          <div class="bg-gray-50 border border-gray-200 rounded-lg p-4 space-y-1.5">
+            <div class="font-semibold text-gray-900">Metode Deteksi Steganalisis</div>
+            <ul class="text-gray-600 space-y-1 list-disc list-inside leading-relaxed">
+              <li><strong>Bit-Plane Slicing:</strong> Memetakan bit ke-0 (<code class="font-mono">bit &times; 255</code>) untuk melihat kontras bintik acak (<em>salt-and-pepper noise</em>) pada LSB sekuensial.</li>
+              <li><strong>Chi-Square Attack:</strong> Menguji kesamaan frekuensi pasangan nilai intensitas genap-ganjil (<code class="font-mono">2k</code> dan <code class="font-mono">2k+1</code>).</li>
+              <li><strong>RS Analysis:</strong> Menganalisis korelasi grup piksel <em>Regular</em> dan <em>Singular</em> untuk memperkirakan panjang pesan tersembunyi.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Tombol Pintas Praktik Langsung -->
+        <div class="pt-4 border-t border-gray-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <span class="text-xs text-gray-500">Uji langsung konsep di atas menggunakan fitur interaktif aplikasi:</span>
+          <div class="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+            <button type="button" onclick="switchTab('inspect')" class="flex-1 sm:flex-initial px-4 py-2 rounded-lg bg-white hover:bg-gray-50 text-gray-800 border border-gray-300 text-xs font-medium transition-colors cursor-pointer">
+              Buka Simulator Pixel &amp; PRNG
+            </button>
+            <button type="button" onclick="switchTab('encode')" class="flex-1 sm:flex-initial px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition-colors cursor-pointer">
+              Mulai Sisipkan Pesan (Encode)
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-[#FFFFFF] border-t border-[#E5E7EB] py-4 px-4 sm:px-6 text-center text-xs text-gray-500">
+    StegoLSB Studio — Steganografi Citra LSB (PRNG &amp; Sekuensial) &amp; Evaluasi Kualitas MSE/PSNR
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- ENGINE JAVASCRIPT STEGOLSB STUDIO                                     -->
+  <!-- ===================================================================== -->
+  <script>
+    // Konstanta Header Biner 9-Byte:
+    // [0..3] = 'L', 'S', 'B', '1' (4 byte)
+    // [4]    = flags: 0x01 (terenkripsi dengan key) | 0x00 (tanpa key) (1 byte)
+    // [5..8] = panjang payload UTF-8 UInt32 Big-Endian (4 byte)
+    const MAGIC_BYTES = [0x4c, 0x53, 0x42, 0x31];
+    const HEADER_BYTES_LENGTH = 9;
+
+    const appState = {
+      coverImageData: null,
+      coverWidth: 0,
+      coverHeight: 0,
+      coverFilename: '',
+      maxCapacityBytes: 0,
+      stegoImageData: null,
+      lsbVisualImageData: null,
+      isShowingLsbMap: false,
+      stegoDataUrl: null,
+      decodeImageData: null,
+      metricsCoverData: null,
+      metricsStegoData: null
+    };
+
+    // =========================================================================
+    // 1. UTILITAS UI & NOTIFIKASI
+    // =========================================================================
+
+    function switchTab(tabName) {
+      const tabs = ['encode', 'decode', 'quality', 'inspect', 'guide'];
+      tabs.forEach((t) => {
+        const panel = document.getElementById(`panel-${t}`);
+        const btn = document.getElementById(`tab-btn-${t}`);
+        if (t === tabName) {
+          panel.classList.remove('hidden');
+          btn.classList.remove('border-transparent', 'text-gray-600', 'font-medium');
+          btn.classList.add('border-blue-600', 'text-blue-600', 'font-semibold');
+        } else {
+          panel.classList.add('hidden');
+          btn.classList.add('border-transparent', 'text-gray-600', 'font-medium');
+          btn.classList.remove('border-blue-600', 'text-blue-600', 'font-semibold');
+        }
+      });
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+
+      const styles = {
+        info: 'bg-white border-gray-300 text-gray-800',
+        success: 'bg-emerald-50 border-emerald-300 text-emerald-900',
+        warning: 'bg-amber-50 border-amber-300 text-amber-900',
+        error: 'bg-red-50 border-red-300 text-red-900'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto border rounded-lg px-3.5 py-2.5 text-xs font-medium shadow-md transition-opacity duration-200 ${styles[type] || styles.info}`;
+      toast.textContent = message;
+      container.appendChild(toast);
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0');
+        setTimeout(() => toast.remove(), 220);
+      }, 3200);
+    }
+
+    function togglePasswordVisibility(inputId, btnEl) {
+      const input = document.getElementById(inputId);
+      if (!input) return;
+      if (input.type === 'password') {
+        input.type = 'text';
+        btnEl.textContent = 'Sembunyikan';
+      } else {
+        input.type = 'password';
+        btnEl.textContent = 'Tampilkan';
+      }
+    }
+
+    function generateRandomStegoKey(targetInputId) {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+      const array = new Uint32Array(16);
+      window.crypto.getRandomValues(array);
+      let key = '';
+      for (let i = 0; i < array.length; i++) {
+        key += chars[array[i] % chars.length];
+      }
+      const input = document.getElementById(targetInputId);
+      if (input) {
+        input.value = key;
+        input.type = 'text';
+        showToast('Stego-Key acak 16 karakter berhasil dibuat.', 'info');
+      }
+    }
+
+    function getSelectedRadioValue(name, fallback = 'prng') {
+      const checked = document.querySelector(`input[name="${name}"]:checked`);
+      return checked ? checked.value : fallback;
+    }
+
+    function onEncodeModeChange() {
+      const mode = getSelectedRadioValue('encode-mode', 'prng');
+      const label = document.getElementById('encode-key-label');
+      const hint = document.getElementById('encode-key-hint');
+      if (!label || !hint) return;
+
+      if (mode === 'prng') {
+        label.textContent = 'Stego-Key (Wajib untuk Mode Acak PRNG)';
+        hint.innerHTML = 'Pemisahan domain otomatis: <code class="font-mono text-gray-700">key + \':pos\'</code> untuk mengacak koordinat piksel dan <code class="font-mono text-gray-700">key + \':enc\'</code> untuk enkripsi stream XOR.';
+      } else {
+        label.textContent = 'Kata Sandi Enkripsi Payload (Opsional pada Mode Sekuensial)';
+        hint.innerHTML = 'Piksel dibaca berurutan dari kiri atas <code class="font-mono text-gray-700">(0,0)</code>. Jika kunci diisi, payload tetap dienkripsi dengan <code class="font-mono text-gray-700">key + \':enc\'</code>.';
+      }
+    }
+
+    function onDecodeModeChange() {
+      const mode = getSelectedRadioValue('decode-mode', 'prng');
+      const label = document.getElementById('decode-key-label');
+      if (!label) return;
+      label.textContent = mode === 'prng'
+        ? 'Stego-Key (Wajib untuk Mode Acak PRNG)'
+        : 'Kata Sandi Dekripsi (Isi jika pesan dienkripsi)';
+    }
+
+    // =========================================================================
+    // 2. KRIPTOGRAFI RINGAN & PRNG DETERMINISTIK (FNV-1a + MULBERRY32 + FISHER-YATES)
+    // =========================================================================
+
+    /**
+     * Mengubah string stego-key menjadi seed integer 32-bit unsigned menggunakan FNV-1a
+     */
+    function keyToSeed(keyStr) {
+      let hash = 0x811c9dc5;
+      for (let i = 0; i < keyStr.length; i++) {
+        hash ^= keyStr.charCodeAt(i);
+        hash = Math.imul(hash, 0x01000193);
+      }
+      return hash >>> 0;
+    }
+
+    /**
+     * Pembangkit bilangan acak semu deterministik Mulberry32 [0, 1)
+     */
+    function createMulberry32(seed) {
+      let state = seed >>> 0;
+      return function nextRandom() {
+        state = (state + 0x6D2B79F5) >>> 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    /**
+     * Menghasilkan permutasi indeks piksel unik [0 .. totalPixels - 1] tanpa kolisi
+     * menggunakan Fisher-Yates Shuffle dengan domain separation ':pos'
+     */
+    function generateShuffledPixelOrder(totalPixels, stegoKey) {
+      const seed = keyToSeed(stegoKey + ':pos');
+      const rand = createMulberry32(seed);
+      const order = new Uint32Array(totalPixels);
+
+      for (let i = 0; i < totalPixels; i++) {
+        order[i] = i;
+      }
+
+      for (let i = totalPixels - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        const tmp = order[i];
+        order[i] = order[j];
+        order[j] = tmp;
+      }
+
+      return order;
+    }
+
+    /**
+     * Enkripsi / Dekripsi simetris XOR keystream dengan domain separation ':enc'
+     */
+    function applyXorKeystream(byteArray, stegoKey) {
+      if (!stegoKey) return new Uint8Array(byteArray);
+      const seed = keyToSeed(stegoKey + ':enc');
+      const rand = createMulberry32(seed);
+      const output = new Uint8Array(byteArray.length);
+
+      for (let i = 0; i < byteArray.length; i++) {
+        const keyByte = Math.floor(rand() * 256) & 0xff;
+        output[i] = byteArray[i] ^ keyByte;
+      }
+      return output;
+    }
+
+    /**
+     * Konversi Uint8Array menjadi aliran bit MSB-first (Uint8Array berisi 0 dan 1)
+     */
+    function bytesToBits(bytes) {
+      const bits = new Uint8Array(bytes.length * 8);
+      let idx = 0;
+      for (let i = 0; i < bytes.length; i++) {
+        const b = bytes[i];
+        for (let bitPos = 7; bitPos >= 0; bitPos--) {
+          bits[idx++] = (b >> bitPos) & 1;
+        }
+      }
+      return bits;
+    }
+
+    /**
+     * Konversi aliran bit kembali menjadi Uint8Array
+     */
+    function bitsToBytes(bits) {
+      const byteCount = Math.floor(bits.length / 8);
+      const bytes = new Uint8Array(byteCount);
+      for (let i = 0; i < byteCount; i++) {
+        let val = 0;
+        for (let bitPos = 0; bitPos < 8; bitPos++) {
+          val = (val << 1) | (bits[i * 8 + bitPos] & 1);
+        }
+        bytes[i] = val;
+      }
+      return bytes;
+    }
+
+    // =========================================================================
+    // 3. TAB 1: PENANGANAN GAMBAR COVER & ENCODING LSB
+    // =========================================================================
+
+    function setCoverImageFromCanvas(canvas, filename) {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const width = canvas.width;
+      const height = canvas.height;
+      const imgData = ctx.getImageData(0, 0, width, height);
+
+      // Pastikan seluruh piksel cover memiliki alpha = 255 agar bebas premultiplied rounding
+      const data = imgData.data;
+      for (let i = 3; i < data.length; i += 4) {
+        data[i] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      const totalPixels = width * height;
+      const rawCapacityBytes = Math.floor((totalPixels * 3) / 8);
+      const netCapacityBytes = Math.max(0, rawCapacityBytes - HEADER_BYTES_LENGTH);
+
+      appState.coverImageData = imgData;
+      appState.coverWidth = width;
+      appState.coverHeight = height;
+      appState.coverFilename = filename;
+      appState.maxCapacityBytes = netCapacityBytes;
+
+      // Tampilkan pratinjau & metrik kapasitas
+      document.getElementById('cover-preview-wrapper').classList.remove('hidden');
+      document.getElementById('cover-thumb-img').src = canvas.toDataURL('image/png');
+      document.getElementById('cover-filename-badge').textContent = filename;
+      document.getElementById('stat-resolution').textContent = `${width}×${height}`;
+      document.getElementById('stat-pixels').textContent = totalPixels.toLocaleString('id-ID');
+      document.getElementById('stat-capacity').textContent = `${netCapacityBytes.toLocaleString('id-ID')} B`;
+
+      updateCapacityProgress();
+    }
+
+    function generateSampleCoverImage() {
+      const width = 1024;
+      const height = 640;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+
+      // Gradien halus & bentuk geometris kaya tekstur alami untuk media uji steganografi
+      const grad = ctx.createLinearGradient(0, 0, width, height);
+      grad.addColorStop(0, '#1e3a8a');
+      grad.addColorStop(0.5, '#0284c7');
+      grad.addColorStop(1, '#0f766e');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, width, height);
+
+      for (let i = 0; i < 42; i++) {
+        const x = (i * 173) % width;
+        const y = (i * 97) % height;
+        const r = 28 + (i % 7) * 14;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.06 + (i % 5) * 0.025})`;
+        ctx.fill();
+      }
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.font = 'bold 28px Inter, sans-serif';
+      ctx.fillText('StegoLSB Cover Sample (1024 × 640)', 44, 68);
+      ctx.font = '15px JetBrains Mono, monospace';
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.9)';
+      ctx.fillText('Media Uji Steganografi RGB 24-Bit • Kapasitas Bersih: 245.751 Byte', 44, 98);
+
+      setCoverImageFromCanvas(canvas, 'sample_cover_1024x640.png');
+      showToast('Gambar sampel 1024×640 berhasil dibuat.', 'success');
+    }
+
+    function handleEncodeFileSelect(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      loadImageFileToCanvas(file, (canvas) => {
+        setCoverImageFromCanvas(canvas, file.name);
+        showToast(`Gambar "${file.name}" berhasil dimuat.`, 'success');
+      });
+    }
+
+    function loadImageFileToCanvas(file, callback) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          canvas.width = img.naturalWidth || img.width;
+          canvas.height = img.naturalHeight || img.height;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(img, 0, 0);
+          callback(canvas);
+        };
+        img.onerror = () => {
+          showToast('Gagal membaca file gambar. Pastikan format gambar valid.', 'error');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function updateCapacityProgress() {
+      const text = document.getElementById('secret-message-input').value || '';
+      const encoder = new TextEncoder();
+      const byteLength = encoder.encode(text).length;
+      const maxCap = appState.maxCapacityBytes;
+
+      const counterLabel = document.getElementById('byte-counter-label');
+      const progressBar = document.getElementById('capacity-progress-bar');
+      const statusText = document.getElementById('capacity-status-text');
+      const percentText = document.getElementById('capacity-percent-text');
+
+      counterLabel.textContent = `${text.length.toLocaleString('id-ID')} karakter • ${byteLength.toLocaleString('id-ID')} / ${maxCap.toLocaleString('id-ID')} byte`;
+
+      if (maxCap <= 0) {
+        progressBar.style.width = '0%';
+        percentText.textContent = '0%';
+        statusText.textContent = 'Unggah gambar untuk menghitung kapasitas byte (dipotong header 9 byte).';
+        return;
+      }
+
+      const pct = Math.min(100, (byteLength / maxCap) * 100);
+      progressBar.style.width = `${pct.toFixed(2)}%`;
+      percentText.textContent = `${pct.toFixed(2)}%`;
+
+      if (byteLength > maxCap) {
+        progressBar.classList.remove('bg-[#2563EB]');
+        progressBar.classList.add('bg-red-600');
+        statusText.textContent = `Pesan melebihi kapasitas gambar sebesar ${(byteLength - maxCap).toLocaleString('id-ID')} byte!`;
+      } else {
+        progressBar.classList.remove('bg-red-600');
+        progressBar.classList.add('bg-[#2563EB]');
+        statusText.textContent = `Tersisa ${(maxCap - byteLength).toLocaleString('id-ID')} byte ruang kosong (Header 9 byte sudah diperhitungkan).`;
+      }
+    }
+
+    function fillSampleSecretText() {
+      const sample = [
+        'LAPORAN RAHASIA #042 — STEGO-LSB',
+        'Koordinat Pertemuan: 5.5483° LU, 95.3238° BT (Banda Aceh)',
+        'Status Verifikasi: Paket data UTF-8 dienkripsi stream XOR dan disebar secara acak menggunakan Mulberry32 PRNG + Fisher-Yates Shuffle.',
+        'Catatan: Simpan gambar stego hanya dalam format lossless (.PNG).'
+      ].join('\n');
+      document.getElementById('secret-message-input').value = sample;
+      updateCapacityProgress();
+    }
+
+    function buildLsbBitPlaneVisualization(stegoImageData) {
+      const width = stegoImageData.width;
+      const height = stegoImageData.height;
+      const src = stegoImageData.data;
+      const vis = new ImageData(width, height);
+      const dst = vis.data;
+
+      for (let i = 0; i < src.length; i += 4) {
+        dst[i] = (src[i] & 1) * 255;
+        dst[i + 1] = (src[i + 1] & 1) * 255;
+        dst[i + 2] = (src[i + 2] & 1) * 255;
+        dst[i + 3] = 255;
+      }
+      return vis;
+    }
+
+    function processEncode() {
+      if (!appState.coverImageData) {
+        showToast('Silakan unggah gambar penampung atau klik "Buat Sampel 1024×640" terlebih dahulu.', 'warning');
+        return;
+      }
+
+      const message = document.getElementById('secret-message-input').value;
+      if (!message || message.length === 0) {
+        showToast('Pesan rahasia tidak boleh kosong.', 'warning');
+        return;
+      }
+
+      const mode = getSelectedRadioValue('encode-mode', 'prng');
+      const stegoKey = document.getElementById('encode-password').value || '';
+
+      if (mode === 'prng' && stegoKey.trim().length === 0) {
+        showToast('Stego-Key wajib diisi saat menggunakan mode Acak PRNG.', 'warning');
+        document.getElementById('encode-password').focus();
+        return;
+      }
+
+      const encoder = new TextEncoder();
+      const rawPayloadBytes = encoder.encode(message);
+
+      if (rawPayloadBytes.length > appState.maxCapacityBytes) {
+        showToast('Ukuran pesan melebihi kapasitas gambar penampung.', 'error');
+        return;
+      }
+
+      // 1. Enkripsi payload jika stegoKey tersedia
+      const isEncrypted = stegoKey.length > 0;
+      const processedPayload = isEncrypted
+        ? applyXorKeystream(rawPayloadBytes, stegoKey)
+        : rawPayloadBytes;
+
+      // 2. Rakit paket biner lengkap: 9-byte Header + Payload
+      const totalPacketBytes = HEADER_BYTES_LENGTH + processedPayload.length;
+      const packet = new Uint8Array(totalPacketBytes);
+      packet.set(MAGIC_BYTES, 0);
+      packet[4] = isEncrypted ? 0x01 : 0x00;
+
+      const view = new DataView(packet.buffer);
+      view.setUint32(5, processedPayload.length, false); // Big-Endian UInt32
+      packet.set(processedPayload, HEADER_BYTES_LENGTH);
+
+      const bitStream = bytesToBits(packet);
+
+      // 3. Kloning data piksel cover & sisipkan bit ke kanal R, G, B
+      const width = appState.coverWidth;
+      const height = appState.coverHeight;
+      const totalPixels = width * height;
+
+      const stegoData = new ImageData(
+        new Uint8ClampedArray(appState.coverImageData.data),
+        width,
+        height
+      );
+      const data = stegoData.data;
+
+      const pixelOrder = mode === 'prng'
+        ? generateShuffledPixelOrder(totalPixels, stegoKey)
+        : null;
+
+      let bitIdx = 0;
+      let changedChannelsCount = 0;
+
+      for (let step = 0; step < totalPixels && bitIdx < bitStream.length; step++) {
+        const pixelIndex = pixelOrder ? pixelOrder[step] : step;
+        const offset = pixelIndex * 4;
+
+        for (let ch = 0; ch < 3 && bitIdx < bitStream.length; ch++) {
+          const oldVal = data[offset + ch];
+          const newBit = bitStream[bitIdx++];
+          const newVal = (oldVal & 0xfe) | newBit;
+          if (oldVal !== newVal) {
+            changedChannelsCount++;
+          }
+          data[offset + ch] = newVal;
+        }
+        // Kunci Alpha = 255
+        data[offset + 3] = 255;
+      }
+
+      appState.stegoImageData = stegoData;
+      appState.lsbVisualImageData = buildLsbBitPlaneVisualization(stegoData);
+      appState.isShowingLsbMap = false;
+
+      // Render kedua kanvas perbandingan
+      const origCanvas = document.getElementById('canvas-original-preview');
+      origCanvas.width = width;
+      origCanvas.height = height;
+      origCanvas.getContext('2d').putImageData(appState.coverImageData, 0, 0);
+
+      const stegoCanvas = document.getElementById('canvas-stego-preview');
+      stegoCanvas.width = width;
+      stegoCanvas.height = height;
+      stegoCanvas.getContext('2d').putImageData(stegoData, 0, 0);
+
+      appState.stegoDataUrl = stegoCanvas.toDataURL('image/png');
+
+      // Hitung MSE & PSNR ringkas
+      const qualityStats = computeImageQualityMetrics(appState.coverImageData, stegoData);
+      const totalRgbChannels = totalPixels * 3;
+      const changeRatio = ((changedChannelsCount / totalRgbChannels) * 100).toFixed(3);
+
+      document.getElementById('encode-result-section').classList.remove('hidden');
+      document.getElementById('encode-result-subtitle').textContent =
+        `Mode: ${mode === 'prng' ? 'Acak PRNG (Stego-Key)' : 'Sekuensial'} • Enkripsi: ${isEncrypted ? 'Aktif (XOR Stream)' : 'Tidak Aktif'}`;
+      document.getElementById('lsb-map-btn-label').textContent = 'Tampilkan Peta Bit LSB';
+      document.getElementById('stego-preview-title').textContent = 'Gambar Stego';
+      document.getElementById('stego-preview-badge').textContent = 'Siap Unduh PNG';
+
+      document.getElementById('res-payload-bytes').textContent = `${totalPacketBytes.toLocaleString('id-ID')} byte`;
+      document.getElementById('res-changed-bits').textContent = `${changedChannelsCount.toLocaleString('id-ID')} bit`;
+      document.getElementById('res-change-ratio').textContent = `${changeRatio}%`;
+      document.getElementById('res-quick-mse').textContent = qualityStats.mseTotal.toFixed(6);
+      document.getElementById('res-quick-psnr').textContent = Number.isFinite(qualityStats.psnr)
+        ? `${qualityStats.psnr.toFixed(2)} dB`
+        : '∞ dB';
+      document.getElementById('res-quick-grade').textContent = qualityStats.gradeLabel;
+
+      // Aktifkan tombol muat cepat di tab Decode
+      const btnQuickDecode = document.getElementById('btn-use-encoded-for-decode');
+      if (btnQuickDecode) btnQuickDecode.classList.remove('hidden');
+
+      showToast('Pesan berhasil disisipkan ke dalam gambar!', 'success');
+    }
+
+    function toggleEncodeLsbVisualization() {
+      if (!appState.stegoImageData || !appState.lsbVisualImageData) return;
+      const stegoCanvas = document.getElementById('canvas-stego-preview');
+      const ctx = stegoCanvas.getContext('2d');
+      const btnLabel = document.getElementById('lsb-map-btn-label');
+      const titleEl = document.getElementById('stego-preview-title');
+      const badgeEl = document.getElementById('stego-preview-badge');
+
+      appState.isShowingLsbMap = !appState.isShowingLsbMap;
+
+      if (appState.isShowingLsbMap) {
+        ctx.putImageData(appState.lsbVisualImageData, 0, 0);
+        btnLabel.textContent = 'Kembali ke Gambar Stego';
+        titleEl.textContent = 'Visualisasi Bidang Bit LSB (Bit × 255)';
+        badgeEl.textContent = 'Bit-Plane Ke-0';
+      } else {
+        ctx.putImageData(appState.stegoImageData, 0, 0);
+        btnLabel.textContent = 'Tampilkan Peta Bit LSB';
+        titleEl.textContent = 'Gambar Stego';
+        badgeEl.textContent = 'Siap Unduh PNG';
+      }
+    }
+
+    function downloadStegoPng() {
+      if (!appState.stegoDataUrl) {
+        showToast('Belum ada gambar stego untuk diunduh.', 'warning');
+        return;
+      }
+      const baseName = (appState.coverFilename || 'gambar').replace(/\.[^/.]+$/, '');
+      const link = document.createElement('a');
+      link.download = `${baseName}_stego.png`;
+      link.href = appState.stegoDataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('Mengunduh gambar stego format PNG lossless...', 'success');
+    }
+
+    function openMetricsFromEncoded() {
+      switchTab('quality');
+      syncMetricsFromEncodeTab();
+    }
+
+    // =========================================================================
+    // 4. TAB 2: EKSTRAKSI PESAN (DECODE)
+    // =========================================================================
+
+    function setDecodeImageFromCanvas(canvas, filename) {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      appState.decodeImageData = imgData;
+
+      document.getElementById('decode-preview-wrapper').classList.remove('hidden');
+      document.getElementById('decode-thumb-img').src = canvas.toDataURL('image/png');
+      document.getElementById('decode-filename-badge').textContent = `${filename} (${canvas.width}×${canvas.height})`;
+    }
+
+    function handleDecodeFileSelect(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      loadImageFileToCanvas(file, (canvas) => {
+        setDecodeImageFromCanvas(canvas, file.name);
+        showToast(`Gambar uji "${file.name}" siap diekstrak.`, 'info');
+      });
+    }
+
+    function loadLastEncodedToDecode() {
+      if (!appState.stegoImageData) {
+        showToast('Belum ada hasil encode pada sesi ini.', 'warning');
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = appState.stegoImageData.width;
+      canvas.height = appState.stegoImageData.height;
+      canvas.getContext('2d').putImageData(appState.stegoImageData, 0, 0);
+
+      setDecodeImageFromCanvas(canvas, 'hasil_encode_sesi_ini.png');
+
+      // Sinkronkan mode & kunci dari tab Encode agar memudahkan pengujian
+      const encodeMode = getSelectedRadioValue('encode-mode', 'prng');
+      const targetRadio = document.querySelector(`input[name="decode-mode"][value="${encodeMode}"]`);
+      if (targetRadio) targetRadio.checked = true;
+      onDecodeModeChange();
+      document.getElementById('decode-password').value = document.getElementById('encode-password').value || '';
+
+      showToast('Hasil encode dimuat ke tab Decode.', 'success');
+    }
+
+    function showDecodeError(title, description) {
+      document.getElementById('decode-empty-state').classList.add('hidden');
+      document.getElementById('decode-success-box').classList.add('hidden');
+      document.getElementById('btn-copy-decoded').classList.add('hidden');
+
+      const errBox = document.getElementById('decode-error-box');
+      errBox.classList.remove('hidden');
+      document.getElementById('decode-error-title').textContent = title;
+      document.getElementById('decode-error-desc').textContent = description;
+    }
+
+    function processDecode() {
+      if (!appState.decodeImageData) {
+        showToast('Silakan unggah gambar stego (.PNG) terlebih dahulu.', 'warning');
+        return;
+      }
+
+      const mode = getSelectedRadioValue('decode-mode', 'prng');
+      const stegoKey = document.getElementById('decode-password').value || '';
+
+      if (mode === 'prng' && stegoKey.trim().length === 0) {
+        showToast('Masukkan Stego-Key terlebih dahulu untuk mode Acak PRNG.', 'warning');
+        document.getElementById('decode-password').focus();
+        return;
+      }
+
+      const imgData = appState.decodeImageData;
+      const totalPixels = imgData.width * imgData.height;
+      const maxAvailableBytes = Math.floor((totalPixels * 3) / 8);
+
+      if (maxAvailableBytes < HEADER_BYTES_LENGTH) {
+        showDecodeError('Resolusi Gambar Terlalu Kecil', 'Gambar tidak memiliki cukup piksel untuk menyimpan header 9-byte LSB1.');
+        return;
+      }
+
+      const data = imgData.data;
+      const pixelOrder = mode === 'prng'
+        ? generateShuffledPixelOrder(totalPixels, stegoKey)
+        : null;
+
+      // Helper pembacaan rentang bit berurutan sesuai traversal
+      function readBitsRange(startBitIndex, bitCount) {
+        const out = new Uint8Array(bitCount);
+        for (let b = 0; b < bitCount; b++) {
+          const globalBit = startBitIndex + b;
+          const pixelStep = Math.floor(globalBit / 3);
+          const channel = globalBit % 3;
+          const pixelIndex = pixelOrder ? pixelOrder[pixelStep] : pixelStep;
+          const offset = pixelIndex * 4;
+          out[b] = data[offset + channel] & 1;
+        }
+        return out;
+      }
+
+      // 1. Baca 9 byte header (72 bit pertama)
+      const headerBits = readBitsRange(0, HEADER_BYTES_LENGTH * 8);
+      const headerBytes = bitsToBytes(headerBits);
+
+      const isMagicValid =
+        headerBytes[0] === MAGIC_BYTES[0] &&
+        headerBytes[1] === MAGIC_BYTES[1] &&
+        headerBytes[2] === MAGIC_BYTES[2] &&
+        headerBytes[3] === MAGIC_BYTES[3];
+
+      if (!isMagicValid) {
+        showDecodeError(
+          'Signature Header "LSB1" Tidak Ditemukan',
+          'Gambar ini tidak mengandung pesan LSB1 yang valid, menggunakan Stego-Key/mode traversal yang berbeda, atau telah rusak akibat kompresi lossy (JPEG).'
+        );
+        return;
+      }
+
+      const flagByte = headerBytes[4];
+      const isEncrypted = (flagByte & 0x01) === 0x01;
+      const headerView = new DataView(headerBytes.buffer);
+      const payloadLength = headerView.getUint32(5, false);
+
+      if (payloadLength <= 0 || HEADER_BYTES_LENGTH + payloadLength > maxAvailableBytes) {
+        showDecodeError(
+          'Panjang Payload Header Tidak Valid',
+          `Header terbaca meminta ${payloadLength} byte, yang melampaui kapasitas maksimum gambar (${maxAvailableBytes - HEADER_BYTES_LENGTH} byte).`
+        );
+        return;
+      }
+
+      if (isEncrypted && stegoKey.length === 0) {
+        showDecodeError(
+          'Pesan Terenkripsi Membutuhkan Kunci',
+          'Flag header menandakan payload dienkripsi (0x01). Silakan masukkan kata sandi yang sesuai.'
+        );
+        return;
+      }
+
+      // 2. Baca seluruh bit payload
+      const payloadBits = readBitsRange(HEADER_BYTES_LENGTH * 8, payloadLength * 8);
+      const encryptedPayloadBytes = bitsToBytes(payloadBits);
+
+      const plainBytes = isEncrypted
+        ? applyXorKeystream(encryptedPayloadBytes, stegoKey)
+        : encryptedPayloadBytes;
+
+      let decodedText = '';
+      try {
+        const decoder = new TextDecoder('utf-8', { fatal: true });
+        decodedText = decoder.decode(plainBytes);
+      } catch (err) {
+        showDecodeError(
+          'Gagal Mendekode Teks UTF-8 (Kunci Salah)',
+          'Header terbaca, tetapi hasil dekripsi menghasilkan byte UTF-8 tidak valid. Periksa kembali kata sandi dekripsi Anda.'
+        );
+        return;
+      }
+
+      // Tampilkan hasil sukses
+      document.getElementById('decode-empty-state').classList.add('hidden');
+      document.getElementById('decode-error-box').classList.add('hidden');
+      document.getElementById('decode-success-box').classList.remove('hidden');
+      document.getElementById('btn-copy-decoded').classList.remove('hidden');
+
+      document.getElementById('decode-meta-flag').textContent = isEncrypted ? '0x01 (Terenkripsi)' : '0x00 (Polos)';
+      document.getElementById('decode-meta-bytes').textContent = `${payloadLength.toLocaleString('id-ID')} byte`;
+      document.getElementById('decode-meta-chars').textContent = `${decodedText.length.toLocaleString('id-ID')} karakter`;
+      document.getElementById('decoded-message-output').value = decodedText;
+
+      showToast('Pesan rahasia berhasil diekstrak dan divalidasi!', 'success');
+    }
+
+    function copyDecodedText() {
+      const textarea = document.getElementById('decoded-message-output');
+      if (!textarea || !textarea.value) return;
+      textarea.select();
+      textarea.setSelectionRange(0, textarea.value.length);
+      try {
+        document.execCommand('copy');
+        showToast('Isi pesan berhasil disalin ke clipboard.', 'success');
+      } catch (err) {
+        showToast('Gagal menyalin teks secara otomatis.', 'error');
+      }
+    }
+
+    // =========================================================================
+    // 5. TAB 3: EVALUASI KUALITAS CITRA (MSE, PSNR & PETA SELISIH)
+    // =========================================================================
+
+    function handleMetricsFileSelect(event, role) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+      loadImageFileToCanvas(file, (canvas) => {
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+        if (role === 'cover') {
+          appState.metricsCoverData = imgData;
+          document.getElementById('metrics-cover-preview-box').classList.remove('hidden');
+          document.getElementById('metrics-cover-thumb').src = canvas.toDataURL('image/png');
+          document.getElementById('metrics-cover-dim').textContent = `${file.name} • ${canvas.width}×${canvas.height}`;
+        } else {
+          appState.metricsStegoData = imgData;
+          document.getElementById('metrics-stego-preview-box').classList.remove('hidden');
+          document.getElementById('metrics-stego-thumb').src = canvas.toDataURL('image/png');
+          document.getElementById('metrics-stego-dim').textContent = `${file.name} • ${canvas.width}×${canvas.height}`;
+        }
+        showToast(`Gambar ${role === 'cover' ? 'Cover' : 'Stego'} berhasil dimuat untuk evaluasi.`, 'info');
+      });
+    }
+
+    function syncMetricsFromEncodeTab() {
+      if (!appState.coverImageData || !appState.stegoImageData) {
+        showToast('Silakan lakukan proses penyisipan pesan di Tab 1 terlebih dahulu.', 'warning');
+        return;
+      }
+
+      appState.metricsCoverData = appState.coverImageData;
+      appState.metricsStegoData = appState.stegoImageData;
+
+      const c1 = document.createElement('canvas');
+      c1.width = appState.coverImageData.width;
+      c1.height = appState.coverImageData.height;
+      c1.getContext('2d').putImageData(appState.coverImageData, 0, 0);
+
+      const c2 = document.createElement('canvas');
+      c2.width = appState.stegoImageData.width;
+      c2.height = appState.stegoImageData.height;
+      c2.getContext('2d').putImageData(appState.stegoImageData, 0, 0);
+
+      document.getElementById('metrics-cover-preview-box').classList.remove('hidden');
+      document.getElementById('metrics-cover-thumb').src = c1.toDataURL('image/png');
+      document.getElementById('metrics-cover-dim').textContent = `Cover Tab 1 • ${c1.width}×${c1.height}`;
+
+      document.getElementById('metrics-stego-preview-box').classList.remove('hidden');
+      document.getElementById('metrics-stego-thumb').src = c2.toDataURL('image/png');
+      document.getElementById('metrics-stego-dim').textContent = `Stego Tab 1 • ${c2.width}×${c2.height}`;
+
+      calculateAndRenderMetrics();
+    }
+
+    function computeImageQualityMetrics(coverData, stegoData) {
+      const width = coverData.width;
+      const height = coverData.height;
+      const totalPixels = width * height;
+      const d1 = coverData.data;
+      const d2 = stegoData.data;
+
+      let sumSqR = 0;
+      let sumSqG = 0;
+      let sumSqB = 0;
+      let changedChannels = 0;
+
+      const diffImage = new ImageData(width, height);
+      const diffOut = diffImage.data;
+
+      for (let i = 0; i < d1.length; i += 4) {
+        const diffR = d1[i] - d2[i];
+        const diffG = d1[i + 1] - d2[i + 1];
+        const diffB = d1[i + 2] - d2[i + 2];
+
+        if (diffR !== 0) changedChannels++;
+        if (diffG !== 0) changedChannels++;
+        if (diffB !== 0) changedChannels++;
+
+        sumSqR += diffR * diffR;
+        sumSqG += diffG * diffG;
+        sumSqB += diffB * diffB;
+
+        // Perkuat selisih ±1 menjadi 255 agar terlihat jelas pada peta selisih
+        diffOut[i] = Math.min(255, Math.abs(diffR) * 255);
+        diffOut[i + 1] = Math.min(255, Math.abs(diffG) * 255);
+        diffOut[i + 2] = Math.min(255, Math.abs(diffB) * 255);
+        diffOut[i + 3] = 255;
+      }
+
+      const mseR = sumSqR / totalPixels;
+      const mseG = sumSqG / totalPixels;
+      const mseB = sumSqB / totalPixels;
+      const mseTotal = (sumSqR + sumSqG + sumSqB) / (totalPixels * 3);
+
+      const psnr = mseTotal === 0
+        ? Infinity
+        : 10 * Math.log10((255 * 255) / mseTotal);
+
+      let gradeLabel = 'Sangat Baik (Imperceptible)';
+      let gradeDesc = 'Distorsi berada jauh di bawah ambang persepsi mata manusia (> 45 dB). Citra stego tampak identik dengan gambar asli.';
+
+      if (!Number.isFinite(psnr)) {
+        gradeLabel = 'Identik Sempurna (0 Error)';
+        gradeDesc = 'Tidak ada perbedaan piksel sama sekali antara kedua gambar (MSE = 0).';
+      } else if (psnr < 35) {
+        gradeLabel = 'Distorsi Terlihat (< 35 dB)';
+        gradeDesc = 'Perubahan piksel cukup signifikan dan berpotensi mulai terlihat oleh mata manusia atau mengindikasikan kompresi/modifikasi berat.';
+      } else if (psnr < 45) {
+        gradeLabel = 'Baik (35–45 dB)';
+        gradeDesc = 'Kualitas visual tergolong baik dengan tingkat derau sangat rendah.';
+      }
+
+      return {
+        mseR,
+        mseG,
+        mseB,
+        mseTotal,
+        psnr,
+        changedChannels,
+        totalChannels: totalPixels * 3,
+        gradeLabel,
+        gradeDesc,
+        diffImage
+      };
+    }
+
+    function calculateAndRenderMetrics() {
+      if (!appState.metricsCoverData || !appState.metricsStegoData) {
+        showToast('Unggah gambar Cover dan gambar Stego terlebih dahulu, atau klik "Muat dari Tab 1".', 'warning');
+        return;
+      }
+
+      if (
+        appState.metricsCoverData.width !== appState.metricsStegoData.width ||
+        appState.metricsCoverData.height !== appState.metricsStegoData.height
+      ) {
+        showToast('Dimensi kedua gambar harus sama persis untuk menghitung MSE dan PSNR.', 'error');
+        return;
+      }
+
+      const res = computeImageQualityMetrics(appState.metricsCoverData, appState.metricsStegoData);
+
+      document.getElementById('metrics-output-section').classList.remove('hidden');
+      document.getElementById('metric-mse-r').textContent = res.mseR.toFixed(6);
+      document.getElementById('metric-mse-g').textContent = res.mseG.toFixed(6);
+      document.getElementById('metric-mse-b').textContent = res.mseB.toFixed(6);
+      document.getElementById('metric-mse-total').textContent = res.mseTotal.toFixed(6);
+
+      if (Number.isFinite(res.psnr)) {
+        document.getElementById('metric-psnr-value').textContent = `${res.psnr.toFixed(4)} dB`;
+        document.getElementById('metric-psnr-formula').textContent = `10 · log10(65025 / ${res.mseTotal.toFixed(6)})`;
+      } else {
+        document.getElementById('metric-psnr-value').textContent = 'Tak Hingga (∞ dB)';
+        document.getElementById('metric-psnr-formula').textContent = 'MSE = 0 (Kedua citra 100% identik)';
+      }
+
+      document.getElementById('metric-quality-badge').textContent = res.gradeLabel;
+      document.getElementById('metric-quality-desc').textContent = res.gradeDesc;
+
+      const pctChanged = ((res.changedChannels / res.totalChannels) * 100).toFixed(4);
+      document.getElementById('metric-changed-channels').textContent =
+        `${res.changedChannels.toLocaleString('id-ID')} / ${res.totalChannels.toLocaleString('id-ID')} kanal`;
+      document.getElementById('metric-changed-percent').textContent =
+        `Persentase kanal/bit berubah: ${pctChanged}%`;
+
+      const diffCanvas = document.getElementById('canvas-diff-map');
+      diffCanvas.width = res.diffImage.width;
+      diffCanvas.height = res.diffImage.height;
+      diffCanvas.getContext('2d').putImageData(res.diffImage, 0, 0);
+
+      showToast('Perhitungan MSE & PSNR selesai.', 'success');
+    }
+
+    // =========================================================================
+    // 6. TAB 4: SIMULATOR MANIPULASI 1 PIKSEL RGB & GRID PRNG 8×4
+    // =========================================================================
+
+    function updatePixelSimulator() {
+      const rSlider = document.getElementById('sim-r-slider');
+      const gSlider = document.getElementById('sim-g-slider');
+      const bSlider = document.getElementById('sim-b-slider');
+      const rBitSel = document.getElementById('sim-r-bit-select');
+      const gBitSel = document.getElementById('sim-g-bit-select');
+      const bBitSel = document.getElementById('sim-b-bit-select');
+      if (!rSlider || !gSlider || !bSlider || !rBitSel || !gBitSel || !bBitSel) return;
+
+      const rOrig = parseInt(rSlider.value, 10);
+      const gOrig = parseInt(gSlider.value, 10);
+      const bOrig = parseInt(bSlider.value, 10);
+
+      const rBit = parseInt(rBitSel.value, 10);
+      const gBit = parseInt(gBitSel.value, 10);
+      const bBit = parseInt(bBitSel.value, 10);
+
+      const rStego = (rOrig & 0xfe) | rBit;
+      const gStego = (gOrig & 0xfe) | gBit;
+      const bStego = (bOrig & 0xfe) | bBit;
+
+      document.getElementById('sim-r-orig-label').textContent = rOrig;
+      document.getElementById('sim-r-val').textContent = rStego;
+      document.getElementById('sim-g-orig-label').textContent = gOrig;
+      document.getElementById('sim-g-val').textContent = gStego;
+      document.getElementById('sim-b-orig-label').textContent = bOrig;
+      document.getElementById('sim-b-val').textContent = bStego;
+
+      const rows = [
+        { label: 'Red Asli (R)', val: rOrig, isStego: false },
+        { label: "Red Stego (R')", val: rStego, isStego: true },
+        { label: 'Green Asli (G)', val: gOrig, isStego: false },
+        { label: "Green Stego (G')", val: gStego, isStego: true },
+        { label: 'Blue Asli (B)', val: bOrig, isStego: false },
+        { label: "Blue Stego (B')", val: bStego, isStego: true }
+      ];
+
+      const tbody = document.getElementById('sim-bit-table-body');
+      tbody.innerHTML = rows.map((row) => {
+        const binStr = row.val.toString(2).padStart(8, '0');
+        let cells = '';
+        for (let i = 0; i < 8; i++) {
+          const bitChar = binStr[i];
+          if (i === 0) {
+            cells += `<td class="py-2 px-2 bg-amber-50/50 text-amber-800 font-semibold border-x border-[#E5E7EB]">${bitChar}</td>`;
+          } else if (i === 7) {
+            cells += `<td class="py-2 px-2 bg-blue-50/70 text-[#2563EB] font-bold border-l border-[#E5E7EB]">${bitChar}</td>`;
+          } else {
+            cells += `<td class="py-2 px-2 text-gray-600">${bitChar}</td>`;
+          }
+        }
+        const labelClass = row.isStego ? 'text-[#2563EB] font-medium' : 'text-[#111827]';
+        const valClass = row.isStego ? 'text-[#2563EB] font-bold' : 'text-[#111827] font-semibold';
+        return `
+          <tr class="${row.isStego ? 'bg-blue-50/15' : 'bg-white'}">
+            <td class="py-2 px-3 text-left font-sans ${labelClass}">${row.label}</td>
+            ${cells}
+            <td class="py-2 px-3 border-l border-[#E5E7EB] ${valClass}">${row.val}</td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('sim-orig-swatch').style.backgroundColor = `rgb(${rOrig}, ${gOrig}, ${bOrig})`;
+      document.getElementById('sim-orig-rgb-text').textContent = `rgb(${rOrig}, ${gOrig}, ${bOrig})`;
+
+      document.getElementById('sim-stego-swatch').style.backgroundColor = `rgb(${rStego}, ${gStego}, ${bStego})`;
+      document.getElementById('sim-stego-rgb-text').textContent = `rgb(${rStego}, ${gStego}, ${bStego})`;
+
+      document.getElementById('sim-3bits-label').textContent = `${rBit} ${gBit} ${bBit}`;
+    }
+
+    function updatePrngGridSimulator() {
+      const keyInput = document.getElementById('sim-prng-key-input');
+      const gridContainer = document.getElementById('prng-visual-grid');
+      if (!keyInput || !gridContainer) return;
+
+      const key = keyInput.value || 'default';
+      const seed = keyToSeed(key + ':pos');
+      document.getElementById('prng-seed-badge').textContent =
+        `Seed (:pos): 0x${seed.toString(16).toUpperCase().padStart(8, '0')}`;
+
+      const totalCells = 32; // Grid 8x4
+      const order = generateShuffledPixelOrder(totalCells, key);
+      const first10 = Array.from(order.slice(0, 10));
+
+      document.getElementById('prng-first-10-list').textContent =
+        first10.map((idx, rank) => `#${rank + 1}→P[${idx}]`).join('  ');
+
+      const rankMap = new Map();
+      first10.forEach((pixelIdx, rank) => {
+        rankMap.set(pixelIdx, rank + 1);
+      });
+
+      let html = '';
+      for (let idx = 0; idx < totalCells; idx++) {
+        const x = idx % 8;
+        const y = Math.floor(idx / 8);
+        const rank = rankMap.get(idx);
+
+        if (rank !== undefined) {
+          html += `
+            <div class="border border-blue-400 bg-blue-50 rounded-lg p-2 text-center">
+              <div class="flex items-center justify-between text-[10px] font-mono">
+                <span class="text-gray-500">P[${idx}]</span>
+                <span class="px-1.5 py-0.2 rounded bg-[#2563EB] text-white font-bold">#${rank}</span>
+              </div>
+              <div class="text-[11px] font-mono text-gray-700 mt-1">(${x},${y})</div>
+            </div>
+          `;
+        } else {
+          html += `
+            <div class="border border-[#E5E7EB] bg-[#F9FAFB] rounded-lg p-2 text-center opacity-75">
+              <div class="flex items-center justify-between text-[10px] font-mono text-gray-400">
+                <span>P[${idx}]</span>
+                <span>-</span>
+              </div>
+              <div class="text-[11px] font-mono text-gray-400 mt-1">(${x},${y})</div>
+            </div>
+          `;
+        }
+      }
+      gridContainer.innerHTML = html;
+    }
+
+    function randomizePrngSimKey() {
+      const prefixes = ['aceh', 'stego', 'cipher', 'piksel', 'kunci', 'matrix'];
+      const p = prefixes[Math.floor(Math.random() * prefixes.length)];
+      const num = Math.floor(1000 + Math.random() * 9000);
+      const input = document.getElementById('sim-prng-key-input');
+      if (input) {
+        input.value = `${p}_${num}`;
+        updatePrngGridSimulator();
+      }
+    }
+
+    // =========================================================================
+    // 7. INISIALISASI DRAG & DROP SERTA SIMULATOR SAAT HALAMAN SIAP
+    // =========================================================================
+
+    function setupDragAndDrop(dropzoneId, onFileDropped) {
+      const dz = document.getElementById(dropzoneId);
+      if (!dz) return;
+
+      ['dragenter', 'dragover'].forEach((evtName) => {
+        dz.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dz.classList.add('border-[#2563EB]', 'bg-blue-50/40');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((evtName) => {
+        dz.addEventListener(evtName, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dz.classList.remove('border-[#2563EB]', 'bg-blue-50/40');
+        });
+      });
+
+      dz.addEventListener('drop', (e) => {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files.length > 0) {
+          onFileDropped(files[0]);
+        }
+      });
+    }
+
+    window.onload = function () {
+      onEncodeModeChange();
+      onDecodeModeChange();
+      updatePixelSimulator();
+      updatePrngGridSimulator();
+
+      setupDragAndDrop('encode-dropzone', (file) => {
+        loadImageFileToCanvas(file, (canvas) => {
+          setCoverImageFromCanvas(canvas, file.name);
+          showToast(`Gambar "${file.name}" berhasil dimuat.`, 'success');
+        });
+      });
+
+      setupDragAndDrop('decode-dropzone', (file) => {
+        loadImageFileToCanvas(file, (canvas) => {
+          setDecodeImageFromCanvas(canvas, file.name);
+          showToast(`Gambar stego "${file.name}" siap diekstrak.`, 'info');
+        });
+      });
+    };
+  </script>
+</body>
+</html>
